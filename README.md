@@ -31,7 +31,8 @@ siguen todos en la sesión `agents`. `bk open` sin argumento lista los workspace
 └──────────────────────────┴──────────────────┘
 ```
 
-- **Chat**: un `claude` donde hablás con los agentes (mensajes entre sesiones) y les respondés con `bk say`.
+- **Chat**: un `claude` donde hablás con los agentes (mensajes entre sesiones). Para responderles, usá `bk say` desde una
+  terminal humana separada: dentro del chat (`! bk say …`) se niega.
 - **Agentes en vivo**: un panel que se reparte entre los agentes que trabajan (encabezado con rol/modelo/estado
   y lo último que dijeron); los terminados van abajo en una línea. Solo lectura.
 - Las proporciones se reacomodan solas al conectarse o redimensionar (hooks de tmux → `bk _layout`).
