@@ -4,6 +4,7 @@
 # archivo y anotan lo que les piden; también un tmux, un gh y un open falsos. Nada toca el Herdr
 # real ni tu config: HOME es un directorio temporal.
 set -u
+exec </dev/null   # bk chat pregunta el proveedor si ve una terminal: corrido a mano, el test se quedaba esperando
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
 TMP=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$TMP"' EXIT
 unset TMUX TMUX_PANE HC_TERMINAL_ID BK_BACKEND BK_ACCOUNT BK_ACCOUNT_CLAUDE BK_TASK_DIR BK_PROJECT BK_WS_NAME \
@@ -176,6 +177,8 @@ check_eq "$(st -r '.terms | to_entries[] | select(.value.labels["bk.win"] == "pr
 check_eq "$(st -r '[.spaces[0].tabs[].name] | index("Idea") != null')" "true" "bk chat --nombre: la pestaña también"
 (cd "$REPO" && bk chat --suelto >/dev/null 2>&1)
 check_eq "$(st -r '.spaces[1].name + " " + .spaces[1].folder')" "chats $HOME/.bk/chats" "bk chat --suelto: en el espacio chats, en su carpeta"
+(cd "$REPO" && bk chat --nombre Cdx --proveedor codex >/dev/null 2>&1)
+check_eq "$(st -r '.terms[] | select(.labels["bk.name"] == "Cdx") | .argv | join(" ")' | grep -cE '(^| )codex( |;|$)')" "1" "bk chat --proveedor codex (alt+n): el chat abre codex"
 cp "$HD_FAKE/state.json" "$TMP/antes.json"; : >"$HD_FAKE/log"
 out=$(cd "$REPO" && bk --dry-run chat --rama "Un cambio" 2>&1)
 check_eq "$(log | wc -l | tr -d ' ') $(cmp -s "$HD_FAKE/state.json" "$TMP/antes.json" && echo igual)" "0 igual" "bk --dry-run chat --rama: no toca Herdr"
