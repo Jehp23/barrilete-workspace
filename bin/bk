@@ -51,9 +51,11 @@ uso: bk [comando] [--dry-run]
                     (herdr-app do layout.switch --name bk-lavanda; main vuelve al de Herdr)
   rerun [--go] [pr…]  volver a correr los checks de Actions que fallaron (sin --go: solo muestra)
   new | n           popup "Nuevo": chat nuevo en este proyecto u otro workspace (alt+n, o + en la tira)
-                    Con Herdr, alt+n abre el panel Nuevo: chat, en una rama, con nombre, suelto, una terminal,
-                    otro proyecto, seguir desde un resumen o (parado en un chat) pedir su resumen y seguir (alt+h)
-  chat [--suelto]   un claude nuevo en el proyecto del workspace (o sin proyecto), en el lugar del chat (alt+q vuelve)
+                    Con Herdr, alt+n abre el panel Nuevo: chat, en una rama, con nombre, suelto (los chats preguntan
+                    el proveedor), una terminal, otro proyecto, seguir desde un resumen o (parado en un chat) pedir
+                    su resumen y seguir (alt+h)
+  chat [--suelto]   un chat nuevo en el proyecto del workspace (o sin proyecto), en el lugar del chat (alt+q vuelve);
+                    pregunta el proveedor (agy, codex, cc o cursor); --proveedor P o BK_CHAT_PROVIDER=P lo elige sin preguntar
   chat --nombre X   el chat nuevo se llama X (bk ls, bk say X "…", bk go X); también con --rama
   chat --carpeta D  un chat en esa carpeta (el worktree de una rama: Enter en alt+b), en su propio espacio
   chat --desde N    seguir en un chat nuevo desde el resumen del workspace N (misma carpeta y cuenta; alt+n también)
@@ -69,16 +71,18 @@ uso: bk [comando] [--dry-run]
   open [proyecto]   abrir el workspace de otro proyecto en una ventana nueva (sin argumento: los abiertos)
   plan "<idea>"     planner: /plan-feature en la raíz del proyecto
   run <issue>       routing.py elige el rol → prepare.sh crea worktree → implementer en tmux
+  run <issue> --supervised <run_id> <lease_id>
+                    usa el plan aprobado desde su worktree; lanzamiento cerrado hasta validar ADR-003
                     (--role implementer|implementer-light para forzarlo; --orchestrated si lo lanza
                     /orchestrate: el orquestador lanza al reviewer y bk no lo propone)
   review <pr>       reviewer: /review-pr en la raíz del proyecto
   fix <pr> "…"      implementer sobre la rama de un PR abierto (su worktree), con la instrucción dada
                     (--role implementer-light para usar el liviano)
   orchestrate       orchestrator: /orchestrate (reparte hasta 3 issues como subagentes)
-  ls [--all]        agentes con el título de su issue/PR, los que te esperan primero (--all: todas las sesiones)
-  go <agente>       saltar a un agente. <agente>: la ventana (i42, pr57), un número (#240) o una palabra del título
+  ls [--all]        agentes de todas las máquinas (con columna de máquina), los que te esperan primero (--all: todas las sesiones)
+  go <agente>       saltar a un agente. <agente>: la ventana (i42, pr57), <máquina>/<n>, un número (#240) o una palabra del título
                     Con Herdr, un número de una o dos cifras es primero el número fijo de la ventana de un chat
-                    o un agente (bk go 3, lo mismo que alt+3); si nadie lo tiene, vale como antes
+                    o un agente (bk go 3, o bk go pc/3; alt+3); si un nombre se repite en dos máquinas, pregunta cuál
   changes           lo que los agentes dejaron sin commitear, con diff (alt+g; con Herdr, alt+g muestra la pestaña Cambios del panel derecho)
   palette | k       todos los comandos con búsqueda (alt+k; con Herdr, alt+k abre el panel Comandos)
   monitor           pantalla para el otro monitor: qué te espera, agentes, tareas, costo y desvíos en vivo (los graves suenan)
@@ -89,12 +93,21 @@ uso: bk [comando] [--dry-run]
   mode <rol>        cómo lo lanza el orquestador: main, bk (ventana propia) o sub (subagente)
   profile [nombre]  perfiles de modelos (normal, barato, a-fondo…): un provider/modelo por rol, para todos los
                     proyectos. set <perfil> <rol> <provider>/<modelo> lo edita; new, rm, edit, off. En alt+k: «Perfil»
+  codex [install]   perfiles de Codex de bk (codex/): install los copia a ~/.codex; sin nada, si están al día.
+                    Un agente codex los usa según su rol (codex -p bk-implementador…)
   ask [tarea "…"]   un trabajo puntual al modelo de una tarea (imagenes e investigar → codex…): corre sin
                     pantalla y devuelve la respuesta y los archivos. set <tarea> <provider>/<modelo> <para qué>, rm
   models [provider] los modelos que se pueden elegir (codex sale de su CLI; claude y gemini de models.yml)
   sub [transcript]  ver en vivo un subagente (sin argumento: elegir de los vivos); clic en └ de la tira
   term [dir]        terminal rápida del proyecto, persistente (alt+x la muestra y la esconde)
   metrics [--repo R] por PR: costo, rondas de review, desvíos y si las lecciones los bajan
+  routing {dispatch|outcome|summary|compact [--dry-run]|aggregates}
+                    feedback local del ruteo: dispatch y outcome leen JSON de stdin; lo de más de 180 días se
+                    compacta en agregados mensuales sin IDs (aggregates los muestra)
+  supervisor {propose|approve <run_id>|status|cancel <run_id>|reconcile} [--dry-run]
+                    approve y cancel piden confirmación de una persona (Touch ID o contraseña del sistema)
+                    arbitraje local de planes y slots; propose lee JSON por stdin, approve reserva sin lanzar;
+                    reconcile marca stale los leases sin heartbeat (5 min) y libera solo con salida verificada
   bot               verifica la GitHub App de los agentes (~/.config/bk/gh-app.json)
   customize         estilo del workspace de tmux: header, tema y fuente (alt+,). Con Herdr, alt+, abre Aspecto:
                     tema, paneles, tamaño y fuente de la terminal
@@ -105,10 +118,12 @@ uso: bk [comando] [--dry-run]
   revive [id…]      retoma todos juntos los chats que murieron sin avisar (se cerró su terminal o quedó la
                     consola vacía), cada uno en un chat de su proyecto. Con ids (o su principio), solo esos;
                     --forget los saca de la lista sin retomarlos; bk --dry-run revive solo los lista
-  peek [ventana] [n] ver qué hace un agente sin entrar (sin ventana: todos, últimas líneas)
-  say [agente] "…"  escribirle a un agente (o a un chat por su nombre) como si estuvieras ahí; sin agente, al que te espera.
-                    Si el agente está trabajando, se encola y se escribe al terminar su turno (--now: ya)
-                    Con Herdr, también por su número fijo de ventana: bk say 3 "…"
+  peek [ventana] [n] ver qué hace un agente sin entrar (también <máquina>/<n>; sin ventana: todos, últimas líneas)
+  say [agente] "…"  responder a un agente desde una terminal humana separada, fuera de chats de agente
+                    Pide confirmación de una persona (Touch ID o contraseña del sistema) antes de escribir o encolar
+                    Si el agente está trabajando, se encola y se escribe al terminar su turno (--now: ya; si corre
+                    en otra máquina de Herdr, hc exec --on <m> bk say lo encola allá)
+                    Con Herdr, también por su número fijo o por máquina: bk say 3 "…", bk say pc/3 "…", bk say i42 "…"
   watch [ventana]   pantalla de un agente en vivo, solo lectura (sin ventana: toma el próximo
                     agente que nadie esté mirando; --all: todos en un panel, como en el workspace)
   stop <agente>     cerrar la ventana del agente (el worktree queda; su tarea queda cancelada)
@@ -119,7 +134,8 @@ uso: bk [comando] [--dry-run]
   done <resultado>  (lo corre el agente) cerrar su tarea: pr <n> | blockers | dropped "…" | escalate "…"
   tasks [--all]     las tareas de los agentes con su estado, su resultado y su carpeta
   tasks prune [--days N] [--yes]  borrar tareas terminadas (nunca las activas; sin --yes solo muestra)
-  approve <tarea>   lanzar una tarea propuesta (el reviewer de un PR, pr<n>-reviewer)
+  approve <tarea>   lanzar una tarea propuesta desde una terminal humana separada (reviewer de un PR)
+                    Pide confirmación de una persona (Touch ID o contraseña del sistema) antes de lanzar
   checkpoints [--json]  lo que te espera: planes por aprobar, reviewers propuestos, PRs para revisar o
                     mergear y lecciones propuestas (lo mismo que "Te esperan" en bk monitor). Los PRs salen
                     de una caché que se baja de GitHub en segundo plano cuando tiene más de 2 min
@@ -200,19 +216,22 @@ role_spec() {
   printf '%s' "$spec"
 }
 
-# agent_cmd <provider> <modelo> <prompt> -> comando a correr en el pane
+# agent_cmd <provider> <modelo> <prompt> [rol] -> comando a correr en el pane
 # Comillas simples a mano: el printf %q de bash 3.2 rompe los acentos (í → $'\255')
 sq() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
 
 agent_cmd() {
-  local provider="$1" model="$2" prompt="$3"
+  local provider="$1" model="$2" prompt="$3" role="${4:-}" prof=""
   prompt=$(sq "$prompt")
   case "$provider" in
     claude) printf 'claude --model %q %s' "$model" "$prompt" ;;
     codex)
       command -v codex >/dev/null || die "provider codex: Codex CLI no está instalado"
       # Codex no lee .claude/settings.json: las barandas de guardrails.py NO aplican acá.
-      printf 'codex -m %q %s' "$model" "$prompt" ;;
+      # El perfil de Codex del rol (codex/, bk codex install) si está instalado; -m le gana a su modelo.
+      [ -n "$role" ] && prof=$(python3 "$WS/lib/codex_profiles.py" for-role "$role" 2>/dev/null || true)
+      if [ -n "$prof" ]; then printf 'codex -p %q -m %q %s' "$prof" "$model" "$prompt"
+      else printf 'codex -m %q %s' "$model" "$prompt"; fi ;;
     *) die "provider desconocido: $provider (claude | codex)" ;;
   esac
 }
@@ -566,7 +585,7 @@ launch() {
   local win="$1" dir="$2" role="$3" ref="$4" cmd="$5" tid="${6:-}" orch="${7:-0}" spec provider model
   spec=$(role_spec "$role" "$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null || true)")
   provider=${spec%%/*}; model=${spec#*/}
-  local full; full=$(agent_cmd "$provider" "$model" "$cmd")
+  local full; full=$(agent_cmd "$provider" "$model" "$cmd" "$role")
   local cta CTA; cta=$(account_of "$provider"); account_args "$provider"
 
   printf '%-8s %s · %s/%s\n  dir: %s\n  cmd: %s\n' "$win" "$role" "$provider" "$model" "$dir" "$full"
@@ -603,7 +622,9 @@ launch() {
       *) die "no pude crear la tarea $tid" ;;
     esac
     env+=(-e "BK_TASK_DIR=$tdir")
-    full="$full; $(sq "$WS/bin/bk") _ended $(sq "$tdir")"
+    # set -m: el agente en su propio grupo de procesos y dueño de la terminal, así Herdr ve a claude adelante
+    # (y no a bash) aunque después venga _ended; sin eso, tras reiniciar Herdr el agente se ve como una shell
+    full="set -m; $full; $(sq "$WS/bin/bk") _ended $(sq "$tdir")"
   fi
   local pane parent
   if [ "$BACKEND" = herdr ]; then
@@ -697,7 +718,10 @@ cmd_approve() {
   repo=$(jq -r '.repo // empty' <<<"$t")
   [ -d "$repo" ] || die "no sé en qué repo lanzar $id"
   case "$(jq -r .role <<<"$t")" in
-    reviewer) local pr; pr=$(jq -r '.pr // empty' <<<"$t"); cd "$repo" && cmd_review "$pr" ;;
+    reviewer) local pr; pr=$(jq -r '.pr // empty' <<<"$t")
+      # #57: la persona confirma la tarea real que se va a lanzar, antes de lanzarla
+      confirmar_humano "bk approve" "$id"
+      cd "$repo" && cmd_review "$pr" ;;
     *) die "bk approve lanza reviewers propuestos; $id es de otro rol" ;;
   esac
 }
@@ -717,28 +741,35 @@ win_pane() {
 }
 
 resolve_win() {
-  # Con Herdr, un número corto es primero el número fijo de la ventana (bk.id); si nadie lo tiene, un issue
+  # Con Herdr, un número corto es primero el número fijo de la ventana (bk.id), si es único; si no, agents.py decide
   if [ "$BACKEND" = herdr ] && [[ "$1" =~ ^[0-9]{1,2}$ ]]; then
     local byid; byid=$(hd_id_win "$1" 2>/dev/null) || byid=""
     [ -z "$byid" ] || { printf '%s' "$byid"; return; }
   fi
-  if has_window "$1"; then printf '%s' "$1"; return; fi
-  python3 "$WS/lib/agents.py" resolve "$1"
+  if [ "$BACKEND" = tmux ] && has_window "$1"; then printf '%s' "$1"; return; fi
+  case "$1" in
+    local/*) BK_REMOTE=0 python3 "$WS/lib/agents.py" resolve "$1" ;;
+    *)       python3 "$WS/lib/agents.py" resolve "$1" ;;
+  esac
 }
 
 go() {
-  local win="${1:-}"
+  local win="${1:-}" rc=0
   if [ "$BACKEND" = herdr ]; then
     # Sin agente: Herdr abierto (su lista de agentes es el "bk go" de siempre). Con agente o chat: su pestaña.
     hd_up
     [ -n "$win" ] || { info "Herdr está abierto: los agentes están en su lista (bk go <agente> muestra uno)"; return; }
-    win=$(resolve_win "$win") || exit 1
+    win=$(resolve_win "$win") || rc=$?
+    [ "$rc" -eq 0 ] || exit "$([ "$rc" -eq 3 ] && echo 3 || echo 1)"
     local t; t=$(win_pane "$win"); [ -n "$t" ] || die "no encuentro a ${win#chat:} en Herdr"
     hd_go "$t"; return
   fi
   need_tmux
   tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
-  if [ -n "$win" ]; then win=$(resolve_win "$win") || exit 1; fi
+  if [ -n "$win" ]; then
+    win=$(resolve_win "$win") || rc=$?
+    [ "$rc" -eq 0 ] || exit "$([ "$rc" -eq 3 ] && echo 3 || echo 1)"
+  fi
   local target="$SESSION${win:+:$win}"
   case "$win" in chat:*) target="${win#chat:}" ;; esac   # un chat: su workspace
   if [ -n "${TMUX:-}" ]; then tmux switch-client -t "$target"; else exec tmux attach -t "$target"; fi
@@ -756,10 +787,12 @@ agent_target() {
 peek() {
   need_backend
   [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
-  local win="${1:-}" n="${2:-}"
+  local win="${1:-}" n="${2:-}" rc=0
   if [ -n "$win" ]; then
-    win=$(resolve_win "$win") || exit 1
-    be_screen "$(win_pane "$win")" "${n:-60}"
+    win=$(resolve_win "$win") || rc=$?
+    [ "$rc" -eq 0 ] || exit "$([ "$rc" -eq 3 ] && echo 3 || echo 1)"
+    local tp; tp=$(win_pane "$win"); [ -n "$tp" ] || die "no encuentro dónde corre ${win#chat:}"
+    be_screen "$tp" "${n:-60}" || die "no pude leer ${win#chat:}"
     return
   fi
   local w
@@ -814,22 +847,34 @@ bitacora() {
   info "→ $tp: $msg"
 }
 
+# #57: confirmación de una persona por el mecanismo del sistema; si no es ok, no se ejecuta nada.
+confirmar_humano() {
+  python3 "$WS/lib/human_confirm.py" "$1" "$2" || die "confirmación denegada: no se ejecuta"
+}
+
 say() {
   need_backend
   local now=0; [ "${1:-}" = "--now" ] && { now=1; shift; }
-  [ $# -gt 0 ] || die 'bk say [--now] ["agente"] "mensaje"   (agente: nombre, número o palabra; sin él, el que te espera)'
+  [ $# -gt 0 ] || die 'bk say [--now] ["agente"] "mensaje"   (agente: nombre, <máquina>/<n> o palabra; sin él, el que te espera)'
   [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null || die "no hay agentes (sesión tmux '$SESSION' vacía)"
-  local win msg
+  local win msg rc=0
   if [ $# -eq 1 ]; then
-    msg="$1"; win=$(python3 "$WS/lib/agents.py" auto) || exit 1
+    msg="$1"; win=$(python3 "$WS/lib/agents.py" auto) || rc=$?
   else
-    win=$(resolve_win "$1") || exit 1; shift; msg="$*"
+    win=$(resolve_win "$1") || rc=$?; shift; msg="$*"
   fi
+  [ "$rc" -eq 0 ] || exit "$([ "$rc" -eq 3 ] && echo 3 || echo 1)"
   [ -n "$msg" ] || die "falta el mensaje"
-  local tp; tp=$(win_pane "$win")
-  [ -n "$tp" ] || die "no encuentro dónde corre ${win#chat:}"
-  # Trabajando (ADR-005 D8): se encola y el hook lo escribe cuando el agente termina el turno
-  case "$win" in chat:*) ;; *)
+  local tp disp="${win#chat:}"; tp=$(win_pane "$win")
+  [ -n "$tp" ] || die "no encuentro dónde corre $disp"
+  # #57/#69: la persona confirma el destino resuelto antes de cualquier efecto (encolar acá o en otra máquina,
+  # escribir). El mensaje no va al diálogo. Un nombre de chat fuera del identificador validado se confirma por su
+  # terminal (t<n> o <máquina>/t<n>), que sí lo cumple
+  local dest="$win"; case "$dest" in *[!A-Za-z0-9._:/-]*|"") dest="$tp" ;; esac
+  [ "${#dest}" -le 64 ] || dest="$tp"
+  confirmar_humano "bk say" "$dest"
+  # Trabajando en esta máquina (ADR-005 D8): se encola acá y el hook lo escribe cuando el agente termina el turno
+  case "$win:$tp" in chat:*|*:*"/"*) ;; *)
     local td; td=$(python3 "$TASKS" find --window "$win" 2>/dev/null || true)
     if [ -n "$td" ] && [ "$now" -eq 0 ] && [ "$(pane_state "$tp")" = working ]; then
       python3 "$TASKS" queue "$td" "$msg"
@@ -841,15 +886,32 @@ say() {
   # otra cosa. El 2026-11-04 una aclaración aprobó así una ruta sensible. Con un menú, solo pasa un número.
   local menu; menu=$(open_menu "$tp")
   if [ -n "$menu" ] && ! [[ "$msg" =~ ^[0-9]$ ]]; then
-    printf 'bk: %s tiene un menú abierto; tu texto no se mandó (el Enter elegiría la opción marcada).\n' "${win#chat:}" >&2
+    printf 'bk: %s tiene un menú abierto; tu texto no se mandó (el Enter elegiría la opción marcada).\n' "$disp" >&2
     printf '%s\n' "$menu" | sed 's/^/    /' >&2
-    printf '    Respondé con el número: bk say %s <n>\n' "${win#chat:}" >&2
+    printf '    Respondé con el número: bk say %s <n>\n' "$disp" >&2
     exit 1
+  fi
+  # Agente de otra máquina trabajando (y sin menú abierto): su tarea y su cola viven allá, así que encola allá
+  if [ "$BACKEND" = herdr ] && [ -z "$menu" ] && [ "$now" -eq 0 ]; then
+    case "$win:$tp" in
+      chat:*) ;;
+      *:*"/"*)
+        local m="${tp%%/*}" rwin="${disp#*/}" rst
+        rst=$(python3 "$WS/lib/agents.py" state "$tp")
+        if [ "$rst" = working ]; then
+          local qout
+          qout=$(hd_hc exec --on "$m" --timeout "${BK_REMOTE_TIMEOUT:-10}" bk say "local/$rwin" "$msg") \
+            || die "no pude encolar en $disp (¿$m desconectada?)"
+          if [ -n "$qout" ]; then printf '%s\n' "$qout"
+          else info "→ $disp está trabajando: encolado en $m, se lo escribo al terminar su turno (bk say --now para ya)"; fi
+          return
+        fi ;;
+    esac
   fi
   # Con un menú abierto solo llegó hasta acá un número: es la respuesta al menú (en Herdr hace falta forzarlo)
   be_type "$tp" "$msg" "${menu:+force}" \
-    || die "no pude escribirle a ${win#chat:} (si espera en un diálogo: bk peek ${win#chat:})"
-  info "→ ${win#chat:}: $msg   (bk peek ${win#chat:} para ver la respuesta)"
+    || die "no pude escribirle a $disp (si espera en un diálogo: bk peek $disp)"
+  info "→ $disp: $msg   (bk peek $disp para ver la respuesta)"
 }
 
 # Espejo en vivo de un agente (solo lectura). Sin ventana, cada `bk watch` "reclama" un agente
@@ -903,7 +965,7 @@ watch() {
     fi
     lines=$(tput lines); cols=$(tput cols)
     if [ -z "$win" ]; then
-      printf '\033[H\033[2J\033[2m  %s\033[0m' "${fixed:+esperando $fixed…}"
+      printf '\033[H\033[2J\033[2m  %s\033[0m' "${fixed:+esperando ${fixed}…}"
       [ -z "$fixed" ] && printf '\033[2m  sin agentes libres para mirar (bk run / bk review)\033[0m'
       sleep 2; continue
     fi
@@ -988,10 +1050,14 @@ workspace() {
     # El chat sobrevive a un /exit: vuelve a una shell en la misma carpeta
     # La cuenta de donde se abre (bk account use, o BK_ACCOUNT=x bk) pasa a la sesión nueva; new-session -e
     # también la deja en el entorno de la sesión, como bk account use
-    local CTA cx; account_args claude; cx=$(account_of codex)
+    # El proveedor (BK_CHAT_PROVIDER, o el de un resumen) da el comando, si quien llama no trae uno, y la cuenta
+    local CTA=() cx account_provider wprov="${WS_CHAT_PROVIDER:-${BK_CHAT_PROVIDER:-cc}}" wcmd="${WS_CHAT_CMD:-}"
+    if [ -z "$wcmd" ]; then wcmd=$(chat_provider_cmd "$wprov") || { bad_chat_provider "$wprov"; exit 1; }; fi
+    account_provider=$(chat_account_provider "$wprov")
+    [ -z "$account_provider" ] || account_args "$account_provider"
     chat=$(tmux new-session -d -P -F '#{pane_id}' -s "$WS_SESSION" -n main -c "$dir" -x "$cols" -y "$lines" \
-           -e "BK_PROJECT=$top" "${CTA[@]+"${CTA[@]}"}" "${WS_CHAT_CMD:-claude}; exec \$SHELL")
-    [ ${#CTA[@]} -eq 0 ] || tmux set-option -t "$WS_SESSION" @bk_account_claude "$(account_of claude)"
+           -e "BK_PROJECT=$top" "${CTA[@]+"${CTA[@]}"}" "$wcmd; exec \$SHELL")
+    [ -z "$account_provider" ] || [ -z "$(account_of "$account_provider")" ] || tmux set-option -t "$WS_SESSION" "@bk_account_$account_provider" "$(account_of "$account_provider")"
     [ -z "$cx" ] || { BK_FROM="$WS_SESSION" account_use "$cx" >/dev/null; }
     tmux set-environment -t "$WS_SESSION" BK_PROJECT "$top"
     [ -z "${BK_WS_NAME:-}" ] || tmux set-option -t "$WS_SESSION" @bk_name "$BK_WS_NAME"
@@ -1109,7 +1175,7 @@ ws_agent() {
   tmux display-message "agente $n en el lugar del chat · alt+q vuelve al orquestador"
 }
 
-# bk chat [sesión]: un claude nuevo en la carpeta del proyecto del workspace. Vive en la sesión
+# bk chat [sesión]: un chat nuevo (el proveedor elegido) en la carpeta del proyecto del workspace. Vive en la sesión
 # "agents" (aparece en la tira) y se trae al lugar del chat; alt+q vuelve al orquestador.
 # bk name "<nombre>": cómo se llama el chat de este workspace (bk ls, la tira, bk say/go <nombre>).
 # Sin nombre: lo muestra. bk name -: lo borra (vuelve al de /rename o al título de Claude).
@@ -1142,17 +1208,23 @@ ws_session() {
 # mensaje: lo pasa como argumento de claude (no con send-keys, que corta o rompe acentos y backticks) y el chat
 # nuevo lo borra al tomarlo. Después pregunta si cierra el workspace viejo; sin terminal, no lo cierra.
 chat_from() {
-  local q="$1" row sid dir acct old
+  local q="$1" row sid dir acct old provider
   [ -n "$q" ] || die "bk chat --desde <número de workspace|sesión>   (los resumenes listos: bk handoff --listos)"
   row=$(python3 "$WS/lib/handoff.py" find "$q") \
-    || die "no hay un resumen listo de «$q» (bk handoff $q lo pide; los listos: bk handoff --listos)"
-  IFS=$'\t' read -r sid dir acct old <<<"$row"
+    || die "no hay un resumen listo de «${q}» (bk handoff $q lo pide; los listos: bk handoff --listos)"
+  IFS=$'\t' read -r sid dir acct old provider <<<"$row"
+  provider="${provider:-claude}"
   [ -d "$dir" ] || die "la carpeta del resumen ya no existe: $dir"
   local top base k=2; top=$(project_top "$dir"); base="bk-$(project_of "$top")"
   while tmux has-session -t "=$base-$k" 2>/dev/null; do k=$((k + 1)); done
   [ -z "${BK_ACCOUNT:-}" ] || acct="$BK_ACCOUNT"   # bk --account X chat --desde 5: manda la que pediste
-  WS_SESSION="$base-$k" WS_NOSWITCH=1 BK_ACCOUNT="$acct"
-  WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && claude -- \"\$p\" || claude"
+  local chat_provider="$provider"; [ "$chat_provider" = claude ] && chat_provider=cc
+  WS_SESSION="$base-$k" WS_NOSWITCH=1 BK_ACCOUNT="$acct" WS_CHAT_PROVIDER="$chat_provider"
+  if [ "$provider" = codex ]; then
+    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && codex \"\$p\" || codex"
+  else
+    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && claude -- \"\$p\" || claude"
+  fi
   [ -n "$DRY" ] && [ "$DRY" != 0 ] && { printf '%s\t%s\t%s\t%s\n' "$WS_SESSION" "$dir" "$acct" "$WS_CHAT_CMD"; return; }
   workspace "$dir"
   local new="$WS_SESSION" ans="" busy=""
@@ -1292,6 +1364,44 @@ chat_branch_wt() {
   CHAT_SLUG="$slug"; CHAT_WT="$wt"
 }
 
+# chat_provider_cmd <nombre>: el comando que abre cada proveedor del chat. Lista cerrada, para no evaluar texto
+# ingresado; otro nombre falla.
+chat_provider_cmd() {
+  case "$1" in agy) echo agy ;; codex) echo codex ;; cc|claude) echo claude ;; cursor) echo cursor-agent ;; *) return 1 ;; esac
+}
+
+bad_chat_provider() {
+  printf 'bk: BK_CHAT_PROVIDER=%s no es un proveedor del chat (agy, codex, cc o cursor)\n' "$1" >&2
+}
+
+# chat_account_provider <proveedor del chat>: de qué proveedor es la cuenta que se le pasa (bk account); agy y
+# cursor no tienen cuentas de bk.
+chat_account_provider() {
+  case "$1" in cc|claude) echo claude ;; codex) echo codex ;; esac
+}
+
+# Cada chat nuevo elige su CLI: fija BK_CHAT_PROVIDER y el comando que abre (WS_CHAT_CMD). BK_CHAT_PROVIDER lo
+# elige sin preguntar; un WS_CHAT_CMD que ya trae quien llama (retomar una sesión) se conserva.
+choose_chat_provider() {
+  local choice c
+  if [ -n "${BK_CHAT_PROVIDER:-}" ]; then
+    c=$(chat_provider_cmd "$BK_CHAT_PROVIDER") || { bad_chat_provider "$BK_CHAT_PROVIDER"; return 1; }
+    [ "$BK_CHAT_PROVIDER" != claude ] || BK_CHAT_PROVIDER=cc
+    WS_CHAT_CMD="${WS_CHAT_CMD:-$c}"; return 0
+  fi
+  # Los scripts y el modo dry-run no tienen una persona que pueda responder el menú.
+  if [ "$DRY" -eq 1 ] || [ ! -t 0 ]; then
+    BK_CHAT_PROVIDER=cc; WS_CHAT_CMD="${WS_CHAT_CMD:-claude}"; return 0
+  fi
+  while :; do
+    printf 'Proveedor del chat nuevo: [1] agy  [2] codex  [3] cc  [4] cursor: ' >/dev/tty
+    IFS= read -r choice </dev/tty || return 1
+    case "$choice" in 1) choice=agy ;; 2) choice=codex ;; 3|claude) choice=cc ;; 4) choice=cursor ;; esac
+    if c=$(chat_provider_cmd "$choice"); then BK_CHAT_PROVIDER="$choice"; WS_CHAT_CMD="$c"; return 0; fi
+    printf 'Elegí 1, 2, 3 o 4.\n' >/dev/tty
+  done
+}
+
 cmd_chat() {
   if [ "$BACKEND" = herdr ]; then hd_chat_cmd "$@"; return; fi
   set +euo pipefail
@@ -1299,15 +1409,18 @@ cmd_chat() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --suelto) loose=1; shift ;;
+      --proveedor) export BK_CHAT_PROVIDER="${2:?--proveedor necesita un proveedor (agy, codex, cc o cursor)}"; shift 2 ;;
       --desde) chat_from "${2:-}"; return ;;
       --nombre) export BK_WS_NAME="${2:?--nombre necesita un nombre}"; shift 2 ;;
       --rama) want_branch=1; branch="${2:-}"; [ $# -ge 2 ] && shift 2 || shift ;;
-      --carpeta) local dir="${2:?--carpeta necesita una carpeta}"; [ -d "$dir" ] || die "no existe la carpeta $dir"
+      --carpeta) choose_chat_provider || die "no se eligió proveedor para el chat"
+                 local dir="${2:?--carpeta necesita una carpeta}"; [ -d "$dir" ] || die "no existe la carpeta $dir"
                  top=$(project_top "$dir"); WS_SESSION="bk-$(project_of "$top")-$(basename "$dir")"
                  workspace "$dir"; return ;;
       *) break ;;
     esac
   done
+  choose_chat_provider || die "no se eligió proveedor para el chat"
   local s="${1:-$(tmux display-message -p '#{session_name}' 2>/dev/null)}" top name n pane
   if [ "$want_branch" = 1 ] && [ "$loose" = 0 ]; then
     [ -n "${branch// /}" ] || die "bk chat --rama <nombre del cambio>"
@@ -1338,11 +1451,13 @@ cmd_chat() {
   fi
   n=1; while has_window "$name$([ $n -gt 1 ] && echo "-$n")"; do n=$((n + 1)); done
   [ $n -gt 1 ] && name="$name-$n"
-  local CTA kv; account_args claude
+  # El proveedor elegido (choose_chat_provider), con la cuenta de ese proveedor
+  local CTA=() kv acp; acp=$(chat_account_provider "$BK_CHAT_PROVIDER")
+  [ -z "$acp" ] || account_args "$acp"
   if tmux has-session -t "$SESSION" 2>/dev/null; then
-    pane=$(tmux new-window -d -P -F '#{pane_id}' -t "$SESSION:" -n "$name" -c "$top" "${CTA[@]+"${CTA[@]}"}" "claude")
+    pane=$(tmux new-window -d -P -F '#{pane_id}' -t "$SESSION:" -n "$name" -c "$top" "${CTA[@]+"${CTA[@]}"}" "$WS_CHAT_CMD")
   else
-    pane=$(tmux new-session -d -P -F '#{pane_id}' -s "$SESSION" -n "$name" -c "$top" "${CTA[@]+"${CTA[@]}"}" "claude")
+    pane=$(tmux new-session -d -P -F '#{pane_id}' -s "$SESSION" -n "$name" -c "$top" "${CTA[@]+"${CTA[@]}"}" "$WS_CHAT_CMD")
     # Como en launch: que la cuenta de este chat no quede en el entorno de la sesión de agentes
     for kv in "${CTA[@]+"${CTA[@]}"}"; do [ "$kv" = -e ] || tmux set-environment -u -t "$SESSION" "${kv%%=*}" 2>/dev/null || true; done
   fi
@@ -1526,28 +1641,32 @@ ls_agents() {
   if [ "${1:-}" != "--all" ] && { [ "$BACKEND" = herdr ] || tmux has-session -t "$SESSION" 2>/dev/null; }; then
     python3 "$WS/lib/agents.py" list; task_proposals; return
   fi
-  local files=("$STATE_DIR"/*.json)
-  # Ventanas por pane, para mostrar a qué ventana saltar
-  local map='{}'
+  local map='{}' raw=""
   if [ "$BACKEND" = herdr ]; then
     map=$(hd_agents | jq -R 'split("\t") | {(.[1]): .[0]}' | jq -s 'add // {}')
-  elif command -v tmux >/dev/null && tmux has-session -t "$SESSION" 2>/dev/null; then
-    map=$(tmux list-panes -s -t "$SESSION" -F '#{pane_id} #{window_name}' \
-          | jq -R 'split(" ") | {(.[0]): .[1]}' | jq -s 'add // {}')
+    raw=$(python3 "$WS/lib/agents.py" all-states)
+  else
+    local files=("$STATE_DIR"/*.json)
+    if command -v tmux >/dev/null && tmux has-session -t "$SESSION" 2>/dev/null; then
+      map=$(tmux list-panes -s -t "$SESSION" -F '#{pane_id} #{window_name}' \
+            | jq -R 'split(" ") | {(.[0]): .[1]}' | jq -s 'add // {}')
+    fi
+    [ -e "${files[0]}" ] && raw=$(jq -s '.' "${files[@]}")
   fi
-  if [ ! -e "${files[0]}" ]; then echo "sin agentes"; task_proposals; return; fi
-  jq -s -r --argjson map "$map" '
+  if [ -z "$raw" ] || [ "$raw" = "[]" ]; then echo "sin agentes"; task_proposals; return; fi
+  jq -r --argjson map "$map" '
     def nz: if . == null or . == "" then "-" else tostring end;
     sort_by(-.ts) | .[]
     | [ ($map[.pane // ""] // "-"),
-        (.cwd | split("/") as $p | if ($p[-2] // "" | endswith("-wt"))
-           then "\($p[-2] | sub("-wt$"; ""))#\($p[-1])" else $p[-1] end),
+        ((.pane // "") | if contains("/") then split("/")[0] else "local" end),
+        ((.cwd // "") | split("/") as $p | if ($p[-2] // "" | endswith("-wt"))
+           then "\($p[-2] | sub("-wt$"; ""))#\($p[-1])" else ($p[-1] // "-") end),
         (.ref|nz), (.role|nz),
         ((.model // "") | sub("^claude-";"") | sub("-[0-9]{8}$";"") | nz),
         (if .phase == "plan_pending" and (.state == "done" or .state == "idle") then "plan esperando tu sí"
          else .state end),
-        "\((now - .ts) / 60 | floor)m" ] | @tsv' "${files[@]}" \
-  | { printf 'VENTANA\tPROYECTO\tREF\tROL\tMODELO\tESTADO\tHACE\n'; cat; } | column -t -s $'\t'
+        "\((now - .ts) / 60 | floor)m" ] | @tsv' <<<"$raw" \
+  | { printf 'VENTANA\tMÁQUINA\tPROYECTO\tREF\tROL\tMODELO\tESTADO\tHACE\n'; cat; } | column -t -s $'\t'
 }
 
 # bk sound [on|off|test|status]: un sonido por tipo de pedido de los agentes (lo toca el hook de estado)
@@ -1826,16 +1945,26 @@ done_release() {
 }
 
 cmd_run() {
-  local n="" role="" orch=0
+  local n="" role="" orch=0 supervised=0 run_id="" lease_id=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --role) role="${2:?--role necesita un valor}"; shift 2 ;;
       --orchestrated) orch=1; shift ;;
+      --supervised) supervised=1; run_id="${2:?--supervised necesita run_id}"; lease_id="${3:?--supervised necesita lease_id}"; shift 3 ;;
       *) n="${1#\#}"; shift ;;
     esac
   done
   [[ "$n" =~ ^[0-9]+$ ]] || die "bk run <issue>"
   local root; root=$(project_root)
+
+  if [ "$supervised" -eq 1 ]; then
+    local launcher="$WS/lib/supervisor_launch.py"
+    # Validar la barrera antes de preparar worktrees, reservar o crear procesos.
+    python3 "$launcher" gate || return $?
+    [ "$DRY" -eq 0 ] || { info "(dry-run: no se reclamó ni lanzó el lease)"; return 0; }
+    python3 "$launcher" launch "$run_id" "$lease_id" "$n" "${role:--}" "$root" "/implement-issue $n"
+    return $?
+  fi
 
   if [ -z "$role" ]; then
     local out
@@ -1892,7 +2021,7 @@ ARGS=()
 # _hub, _do y _do_run llevan argumentos que no son de este bk (los de otro bk, o un archivo que se llame
 # --dry-run): pasan tal cual. Si no, el bucle de abajo se quedaría con el --dry-run y el --account del bk de
 # adentro (`bk _do -- run 42 --account trabajo`) y los validaría o los perdería acá.
-case "${1:-}" in _hub|_do|_do_run) ARGS=("$@"); set -- ;; esac
+case "${1:-}" in _hub|_do|_do_run|say) ARGS=("$@"); set -- ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
@@ -1916,7 +2045,7 @@ case "${1:-}" in
   ls)          shift; ls_agents "${1:-}" ;;
   go)          shift; go "${1:-}" ;;
   peek)        shift; peek "${1:-}" "${2:-}" ;;
-  say)         shift; say "$@" ;;
+  say)         shift; python3 "$WS/lib/human_cli.py" say || exit 1; say "$@" ;;
   watch)       shift; watch "${1:-}" ;;
   stop)        shift; stop "${1:-}" ;;
   clean)       shift; exec python3 "$WS/lib/clean.py" "$@" ;;
@@ -1925,13 +2054,21 @@ case "${1:-}" in
                exit $rc ;;
   tasks)       shift; case "${1:-}" in prune) shift; exec python3 "$TASKS" prune "$@" ;;
                                      *) exec python3 "$TASKS" list "$@" ;; esac ;;
-  approve)     shift; cmd_approve "${1:-}" ;;
+  approve)     shift; python3 "$WS/lib/human_cli.py" approve || exit 1; cmd_approve "${1:-}" ;;
   checkpoints|ckpt) shift; exec python3 "$WS/lib/checkpoints.py" "$@" ;;
   _ended)      python3 "$TASKS" ended "${2:?}" || true ;;
   _prs)        cmd_prs ;;
   _drain)      task_drain "${2:?}" "${3:?}" ;;
   roles)       roles ;;
   profile|perfil) shift; exec python3 "$WS/lib/profiles.py" "$@" ;;
+  codex)       shift; CH="${CODEX_HOME:-$HOME/.codex}"
+               case "${1:-}" in
+                 install) [ "$DRY" -eq 0 ] || { info "(dry-run: copiaría $WS/codex/bk-*.config.toml a $CH)"; exit 0; }
+                          exec python3 "$WS/lib/codex_profiles.py" install "$WS/codex" "$CH" ;;
+                 ""|status) exec python3 "$WS/lib/codex_profiles.py" status "$WS/codex" "$CH" ;;
+                 *) die "bk codex [install|status]" ;;
+               esac ;;
+  _agent_cmd)  shift; agent_cmd "$2" "$3" "$4" "$1"; echo ;;
   ask)         shift; exec python3 "$WS/lib/ask.py" "$@" ;;
   models)      shift; exec python3 "$WS/lib/models.py" "$@" ;;
   account|accounts) shift; cmd_account "$@" ;;
@@ -1945,6 +2082,10 @@ case "${1:-}" in
   release)     shift; exec python3 "$WS/lib/land.py" release "$@" ;;
   learn)       shift; [ "${1:-}" = effect ] && { shift; exec python3 "$WS/lib/effect.py" "$@"; }
                exec python3 "$WS/lib/learn.py" "$@" ;;
+  routing)     shift; [ "$DRY" -eq 0 ] || set -- "$@" --dry-run
+               exec python3 "$WS/lib/routing_feedback.py" "$@" ;;
+  supervisor)  shift; [ "$DRY" -eq 0 ] || set -- "$@" --dry-run
+               exec python3 "$WS/lib/supervisor.py" "$@" ;;
   lessons)     lessons ;;
   bitacora)    shift; bitacora "$@" ;;
   song)        shift; exec "$WS/lib/song.sh" "$@" ;;
@@ -1987,6 +2128,7 @@ case "${1:-}" in
   _project)    project_of "${2:?bk _project <carpeta>}" ;;
   _ayuda)      cmd_ayuda ;;   # Piola, el ayudante del workspace: un Codex en el repo de bk (alt+y, herdr/mods/bk)
   _side)       shift; exec python3 "$WS/lib/herdr_side.py" "$@" ;;   # los datos del panel derecho en Herdr (herdr/mods/lado)
+  _espacios)   shift; exec python3 "$WS/lib/espacios.py" "$@" ;;   # la lista de espacios entre máquinas (herdr/mods/agentes)
   _logo)       shift; exec python3 "$WS/lib/espacios.py" logo "$@" ;;   # la imagen de una carpeta o un espacio de la barra de Herdr, adonde Herdr la muestra
   _notice)     [ "$BACKEND" = herdr ] && hd_notice "${2:?bk _notice <título> <texto> [nivel]}" "${3:-}" "" "${4:-info}" || true ;;   # un aviso de Herdr (la limpieza de ramas)
   _hub)        shift; [ "$DRY" -eq 0 ] || export BK_DRY=1   # bk --dry-run _hub session-go: dice qué haría y no toca Herdr

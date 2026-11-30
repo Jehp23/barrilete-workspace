@@ -318,7 +318,8 @@ ambos "revisor, review-pr y contrato: los tests del PR corren en el worktree de 
 ! grep -Eq 'only runs .retro.sh. there|solo corre .retro.sh. ahí|only adds tests|apenas agrega|solo agrega tests' "$R" "$V" "$C" "${C%.md}.es.md" "$RAIZ/.claude/i18n/agents/reviewer.es.md" 2>/dev/null; tap_check $? "ya no quedan las frases viejas (el revisor solo corre retro.sh; el commit en rojo solo agrega tests)"
 ambos "revisor, review-pr y contrato: el revisor no corre verify.py (lo cubre el CI)" '(does not run `verify.py`|No corre `verify.py`)' "$R" "$V" "$C"
 ! grep -Eq 'red\.sh.*agents_map\.py.*verify\.py.*retro\.sh' "$R" "$V" "$C" "${C%.md}.es.md" "${V%.md}.es.md" "$RAIZ/.claude/i18n/agents/reviewer.es.md" 2>/dev/null; tap_check $? "ningún texto del revisor lista verify.py entre los scripts que corre"
-grep -Eq 'checkout de confianza|trusted checkout' "$C" && grep -Eq 'run \(the reviewer is the exception|se corren \(el revisor es la excepción' "$C" "${C%.md}.es.md"; tap_check $? "contrato (viñeta 1): el revisor es la excepción de cd <worktree> && …"
+ambos "contrato (viñeta 1): el revisor es la excepción de cd <worktree> && …" 'checkout de confianza|trusted checkout' "$C"
+ambos "contrato (viñeta 1): el revisor es la excepción de cd <worktree> && … (la excepción)" 'run \(the reviewer is the exception|se corren \(el revisor es la excepción' "$C"
 ambos "review-pr (Retro): retro.sh del checkout de confianza por ruta absoluta" '<root>/\.claude/skills/improve-skills/retro\.sh' "$V"
 ambos "implement-issue (paso 3): qué puede tener el commit en rojo" 'fixtures and stubs|fixtures y stubs' "$I"
 # 7. Restos en español en la instalación en inglés.
@@ -415,5 +416,35 @@ issue 47 open "type:docs" "Ajustar .claude/skills/implement-issue/SKILL.md."
 s=$(ruteo_real 47); es "$(head -1 <<<"$s")" = sonnet; tap_check $? "303: un issue que nombra .claude/skills/implement-issue/ → sonnet"
 issue 43 open "type:docs" "Corregir un link del README."
 s=$(ruteo_real 43); es "$(head -1 <<<"$s")" = haiku; tap_check $? "mapa real: un issue sin rutas sensibles sigue yendo a haiku"
+
+# El despacho de un plan aprobado usa el worktree y el lease de esa asignación.
+mkdir -p "$TMP/dispatch-bin" "$TMP/worktree con espacios"
+cat >"$TMP/dispatch-bin/bk" <<'SH'
+#!/usr/bin/env bash
+printf '<%s>\n' "$PWD" "$@" >>"$BK_DISPATCH_LOG"
+exit "$BK_DISPATCH_RC"
+SH
+chmod +x "$TMP/dispatch-bin/bk"
+export BK_DISPATCH_LOG="$TMP/dispatch.log"
+dispatcher="$AQUI/launch-supervised.sh"
+worktree="$TMP/worktree con espacios"
+expected=$(printf '<%s>\n' "$worktree" run 42 --role implementer --orchestrated --supervised run-aprobado lease-aprobado)
+r=1
+if [ -x "$dispatcher" ]; then
+  PATH="$TMP/dispatch-bin:$PATH" BK_DISPATCH_RC=0 tap_run out 0 bash "$dispatcher" "$worktree" 42 implementer run-aprobado lease-aprobado
+  if [ "$(cat "$BK_DISPATCH_LOG")" = "$expected" ]; then r=0; fi
+fi
+tap_check "$r" "el despacho supervisado usa el worktree y pasa el plan y lease aprobados"
+
+r=1
+if [ -x "$dispatcher" ]; then
+  : >"$BK_DISPATCH_LOG"
+  PATH="$TMP/dispatch-bin:$PATH" BK_DISPATCH_RC=23 tap_run out 23 bash "$dispatcher" "$worktree" 42 implementer run-aprobado lease-aprobado
+  if [ "$(cat "$BK_DISPATCH_LOG")" = "$expected" ]; then r=0; fi
+fi
+tap_check "$r" "un rechazo supervisado se devuelve sin intentar un lanzamiento común"
+
+grep -qF '.claude/skills/orchestrate/launch-supervised.sh' "$AQUI/SKILL.md"
+tap_check $? "la skill invoca el despachador supervisado"
 
 tap_done

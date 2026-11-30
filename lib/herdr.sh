@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC1010  # "hd_app do <acción>" pasa el subcomando literal "do" de herdr-app
 # bk sobre Herdr en vez de tmux (lo carga bin/bk; se elige con `bk backend herdr`).
 # Cada proyecto es un espacio de Herdr; cada chat y cada agente, una pestaña de ese espacio. No hay riel,
 # tira ni footer: la lista de espacios y la de agentes de Herdr ya muestran lo mismo.
@@ -29,8 +30,7 @@ hd_up() {
   info "abriendo Herdr…"
   if [ -n "${BK_HERDR_OPEN:-}" ]; then $BK_HERDR_OPEN >/dev/null 2>&1 || true
   else open -ga Herdr >/dev/null 2>&1 || true; fi
-  local i
-  for i in $(seq "${BK_HERDR_WAIT:-30}"); do
+  for _ in $(seq "${BK_HERDR_WAIT:-30}"); do
     hd_app status >/dev/null 2>&1 && return 0
     sleep 0.5
   done
@@ -87,13 +87,39 @@ hd_label() { hd_hc get "$1" --json 2>/dev/null | jq -r --arg k "$2" '.labels[$k]
 
 # Las consultas de este archivo nunca cortan bk: si Herdr no responde devuelven vacío (con pipefail, un hc
 # caído dentro de $(…) hacía salir a bk sin decir nada).
-hd_term_of_win() { hd_find bk.kind=agent "bk.win=$1" | head -1; }   # la terminal del agente de esa ventana
-hd_chat_term()   { hd_find bk.kind=chat "bk.win=$1" | head -1; }    # la terminal del chat con ese nombre
+# hd_on_machine <máquina|vacío>: filtra las direcciones de esa máquina (vacío = las de esta, sin /)
+hd_on_machine() {
+  local addr
+  while IFS= read -r addr; do
+    [ -n "$addr" ] || continue
+    if [ -n "$1" ]; then
+      [ "${addr%%/*}" = "$1" ] && [ "$addr" != "${addr#*/}" ] && printf '%s\n' "$addr"
+    else
+      case "$addr" in */*) ;; *) printf '%s\n' "$addr" ;; esac
+    fi
+  done
+}
+hd_term_of_win() {
+  case "$1" in
+    */*) hd_find bk.kind=agent "bk.win=${1#*/}" | hd_on_machine "${1%%/*}" | head -1 ;;
+    *)   hd_find bk.kind=agent "bk.win=$1" | hd_on_machine "" | head -1 ;;
+  esac
+}
+hd_chat_term() {
+  case "$1" in
+    */*) hd_find bk.kind=chat "bk.win=${1#*/}" | hd_on_machine "${1%%/*}" | head -1 ;;
+    *)   hd_find bk.kind=chat "bk.win=$1" | hd_on_machine "" | head -1 ;;
+  esac
+}
 
-# hd_agents: "ventana<TAB>terminal" de cada agente vivo
+# hd_agents: "ventana<TAB>terminal" de cada agente vivo (<máquina>/<ventana> si corre en otra)
 hd_agents() {
-  local t
-  for t in $(hd_find bk.kind=agent); do printf '%s\t%s\n' "$(hd_label "$t" bk.win)" "$t"; done
+  local t w
+  for t in $(hd_find bk.kind=agent); do
+    w=$(hd_label "$t" bk.win)
+    case "$t" in */*) w="${t%%/*}/$w" ;; esac
+    printf '%s\t%s\n' "$w" "$t"
+  done
 }
 
 # Lo que estás mirando ("espacio<TAB>pestaña") y volver a eso: lanzar un agente no te saca de donde estás
@@ -145,8 +171,16 @@ hd_launch() {
 # HD_TAB (un nombre automático de la pestaña) y HD_LABELS (etiquetas de más) los pone hd_chat_from; la terminal
 # nueva queda en HD_NEW_TERM.
 hd_chat() {
-  local ws="$1" space="$2" tab="$3" dir="$4" top="$5" t kv CTA envv=()
-  account_args claude
+  local ws="$1" space="$2" tab="$3" dir="$4" top="$5" t kv CTA envv=() provider="${HD_PROVIDER:-${BK_CHAT_PROVIDER:-cc}}" account_provider launch="${WS_CHAT_CMD:-}"
+  [ "$provider" = claude ] && provider=cc
+  case "$provider" in
+    cc) account_provider=claude; account_args claude ;;
+    codex) account_provider=codex; account_args codex ;;
+    *) account_provider=""; CTA=() ;;
+  esac
+  if [ -z "$launch" ]; then
+    case "$provider" in cc) launch=claude ;; codex) launch=codex ;; agy) launch=agy ;; cursor) launch=cursor-agent ;; esac
+  fi
   for kv in "${CTA[@]+"${CTA[@]}"}"; do [ "$kv" = -e ] || envv+=("$kv"); done
   hd_up
   tab="${BK_WS_NAME:-${HD_TAB:-$tab}}"
@@ -155,11 +189,11 @@ hd_chat() {
           env BK_BACKEND=herdr "BK_PROJECT=$top" "${envv[@]+"${envv[@]}"}" bash -c "$WS_CHAT_CMD") || exit 1
   else
     t=$(hd_open_tab "$space" "$tab" "$dir" \
-          env BK_BACKEND=herdr "BK_PROJECT=$top" "${envv[@]+"${envv[@]}"}" claude) || exit 1
+          env BK_BACKEND=herdr "BK_PROJECT=$top" "${envv[@]+"${envv[@]}"}" "$launch") || exit 1
   fi
   HD_NEW_TERM="$t"
-  local lab=(bk.kind=chat "bk.win=$ws" "bk.project=$(project_of "$top")") cta
-  cta=$(account_of claude); [ -z "$cta" ] || lab+=("bk.account=$cta")
+  local lab=(bk.kind=chat "bk.win=$ws" "bk.project=$(project_of "$top")" "bk.provider=$provider") cta
+  if [ -n "$account_provider" ]; then cta=$(account_of "$account_provider"); [ -z "$cta" ] || lab+=("bk.account=$cta"); fi
   [ -z "${BK_WS_NAME:-}" ] || lab+=("bk.name=$BK_WS_NAME")
   lab+=("${HD_LABELS[@]+"${HD_LABELS[@]}"}")
   hd_hc label "$t" "${lab[@]}" >/dev/null 2>&1 || info "(no pude etiquetar el chat $ws: bk ls no lo va a mostrar)"
@@ -184,7 +218,8 @@ hd_relaunch_chat() {
   case "$st" in working|waiting|background) die "el chat está trabajando o te espera: relanzalo cuando termine" ;; esac
   case "$sid" in bk-*) sid="" ;; esac
   j=$(hd_hc get "$t" --json 2>/dev/null) || die "no encuentro el chat de $name en Herdr"
-  dir=$(jq -r '.cwd // ""' <<<"$j"); [ -d "$dir" ] || dir=$PWD
+  # La carpeta de claude (foreground), no la de la shell: --resume busca la conversación por carpeta
+  dir=$(jq -r '.foreground.cwd // .cwd // ""' <<<"$j"); [ -d "$dir" ] || dir=$PWD
   nm=$(jq -r '.labels["bk.name"] // ""' <<<"$j")
   # Sin la cuenta que traía este bk (la del chat viejo, si se corrió desde ahí): manda la del espacio
   BK_ACCOUNT="" BK_ACCOUNT_CLAUDE="" BK_WS_NAME="$nm" WS_CHAT_CMD="claude${sid:+ --resume $(sq "$sid")}" \
@@ -197,7 +232,7 @@ hd_relaunch_chat() {
 # la cuenta nueva, retomando su conversación (--resume con el id que anotó el hook de estado). No toca un chat que
 # trabaja o te espera, una terminal sin Claude, ni uno sin conversación conocida: avisa y sale con 1.
 hd_relaunch() {
-  local t="$1" acct="$2" j app state sid="" st="" i cmd kv
+  local t="$1" acct="$2" j app state sid="" st="" cmd kv
   j=$(hd_hc get "$t" --json 2>/dev/null) || { info "no encuentro la terminal $t en Herdr"; return 1; }
   app=$(jq -r '.status.app // ""' <<<"$j"); state=$(jq -r '.status.state // ""' <<<"$j")
   [ "$app" = claude-code ] || { info "$t no tiene un Claude abierto: los chats nuevos ya salen con la cuenta nueva"; return 1; }
@@ -214,7 +249,7 @@ hd_relaunch() {
   if [ "$acct" = default ]; then cmd="env -u CLAUDE_CONFIG_DIR -u BK_ACCOUNT_CLAUDE claude --resume $sid"
   else kv=$(python3 "$ACCOUNTS" env "$acct") || return 1; cmd="env $kv BK_ACCOUNT_CLAUDE=$acct claude --resume $sid"; fi
   hd_hc send "$t" "/exit" >/dev/null 2>&1 || { info "no pude cerrar el Claude de $t"; return 1; }
-  for i in $(seq $(( ${BK_RELAUNCH_WAIT:-10} * 5 ))); do
+  for _ in $(seq $(( ${BK_RELAUNCH_WAIT:-10} * 5 ))); do
     [ "$(hd_hc get "$t" --json 2>/dev/null | jq -r '.status.app // ""')" = claude-code ] || break
     sleep 0.2
   done
@@ -222,8 +257,8 @@ hd_relaunch() {
   [ "$(hd_hc get "$t" --json 2>/dev/null | jq -r '.status.app // ""')" != claude-code ] \
     || { info "el Claude de $t no salió: no lo relanzo (salí con /exit y corré $cmd)"; return 1; }
   hd_hc send "$t" "$cmd" >/dev/null 2>&1 || { info "no pude volver a abrir Claude en $t: corré $cmd"; return 1; }
-  local lab="$acct"; [ "$acct" != default ] || lab=""
-  hd_hc label "$t" "bk.account=$lab" >/dev/null 2>&1 || true
+  local acct_lab="$acct"; [ "$acct" != default ] || acct_lab=""
+  hd_hc label "$t" "bk.account=$acct_lab" >/dev/null 2>&1 || true
   info "chat de $t relanzado con la cuenta $acct (retoma $sid)"
 }
 
@@ -255,20 +290,22 @@ hd_go() {
   hd_app do pane.focus --terminal "$t" >/dev/null 2>&1 || true
 }
 
-# hd_chat_cmd: bk chat [--suelto | --rama <nombre> | --desde <chat> | --nombre <X>] con Herdr
+# hd_chat_cmd: bk chat [--suelto | --rama <nombre> | --desde <chat> | --nombre <X>] [--proveedor P] con Herdr
 hd_chat_cmd() {
   local loose=0 branch="" want_branch=0 from="" top name dir=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --suelto) loose=1; shift ;;
+      --proveedor) export BK_CHAT_PROVIDER="${2:?--proveedor necesita un proveedor (agy, codex, cc o cursor)}"; shift 2 ;;
       --desde) from="${2:-}"; [ -n "$from" ] || die "bk chat --desde <chat|sesión>   (los resumenes listos: bk handoff --listos)"; shift 2 ;;
       --nombre) export BK_WS_NAME="${2:?--nombre necesita un nombre}"; shift 2 ;;
-      --rama) want_branch=1; branch="${2:-}"; [ $# -ge 2 ] && shift 2 || shift ;;
+      --rama) want_branch=1; branch="${2:-}"; if [ $# -ge 2 ]; then shift 2; else shift; fi ;;
       --carpeta) dir="${2:?--carpeta necesita una carpeta}"; shift 2 ;;
       *) break ;;
     esac
   done
   if [ -n "$from" ]; then hd_chat_from "$from"; return; fi
+  choose_chat_provider || die "no se eligió proveedor para el chat"
   if [ -n "$dir" ]; then
     # Un chat en esa carpeta (el worktree de una rama, desde alt+b): su espacio <proyecto>-<carpeta>, como --rama
     [ -d "$dir" ] || die "no existe la carpeta $dir"
@@ -305,15 +342,22 @@ hd_chat_cmd() {
 # bk chat --desde <chat|sesión>: un chat nuevo del mismo proyecto que arranca con el resumen que dejó otro
 # (lib/handoff.py). El resumen va como argumento de claude y el chat nuevo lo borra al tomarlo.
 hd_chat_from() {
-  local q="$1" row sid dir acct old top name ws
+  local q="$1" row sid dir acct old top name ws provider
   row=$(python3 "$WS/lib/handoff.py" find "$q") \
-    || die "no hay un resumen listo de «$q» (bk handoff $q lo pide; los listos: bk handoff --listos)"
-  IFS=$'\t' read -r sid dir acct old <<<"$row"
+    || die "no hay un resumen listo de «${q}» (bk handoff $q lo pide; los listos: bk handoff --listos)"
+  IFS=$'\t' read -r sid dir acct old provider <<<"$row"
+  provider="${provider:-claude}"
   [ -d "$dir" ] || die "la carpeta del resumen ya no existe: $dir"
   top=$(project_top "$dir"); name=$(project_of "$top")
   [ -z "${BK_ACCOUNT:-}" ] || acct="$BK_ACCOUNT"   # bk --account X chat --desde abra: manda la que pediste
   BK_ACCOUNT="$acct"
-  WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && claude -- \"\$p\" || claude"
+  # con exec, claude queda al frente de la terminal: Herdr lo ve como agente y no como el bash de -c
+  HD_PROVIDER="$provider"
+  if [ "$provider" = codex ]; then
+    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec codex \"\$p\" || exec codex"
+  else
+    WS_CHAT_CMD="p=\$(python3 $(sq "$WS/lib/handoff.py") take $(sq "$sid")) && exec claude -- \"\$p\" || exec claude"
+  fi
   if [ "$DRY" -eq 1 ]; then printf '%s\t%s\t%s\t%s\n' "$name" "$dir" "$acct" "$WS_CHAT_CMD"; return; fi
   # Sigue siendo el mismo trabajo: el chat nuevo nace con el nombre del viejo y en qué quedó, y queda unido a él
   # (bk.from) para que la barra de agentes lo muestre en su lugar. El resumen se lee ahora: el chat nuevo lo
@@ -366,9 +410,9 @@ hd_open() {
 
 # bk stop <agente>: cierra su terminal (con ella se va su pestaña) y limpia su estado
 hd_stop() {
-  local win="$1" t td f
+  local win="$1" t td="" f
   t=$(hd_term_of_win "$win"); [ -n "$t" ] || die "no encuentro la terminal de $win en Herdr"
-  td=$(python3 "$TASKS" find --window "$win" 2>/dev/null || true)
+  case "$t" in */*) ;; *) td=$(python3 "$TASKS" find --window "$win" 2>/dev/null || true) ;; esac
   [ -z "$td" ] || python3 "$TASKS" cancel "$td" >/dev/null
   hd_hc kill "$t" >/dev/null 2>&1 || die "Herdr no cerró $win ($t)"
   for f in "$STATE_DIR"/*.json; do
@@ -390,10 +434,10 @@ hd_id_term() { hd_find "bk.id=$1" | head -1; }
 # hd_id_give <terminal>: su número; si no tiene, el libre más chico. Con candado: dos chats que nacen juntos
 # no toman el mismo.
 hd_id_give() {
-  local t="$1" n i k=1
+  local t="$1" n k=1
   n=$(hd_label "$t" bk.id); [ -z "$n" ] || { printf '%s' "$n"; return 0; }
   mkdir -p "${HD_IDS_LOCK%/*}"
-  for i in $(seq 40); do
+  for _ in $(seq 40); do
     mkdir "$HD_IDS_LOCK" 2>/dev/null && break
     # un candado de más de 10 s es de un proceso que murió
     [ -z "$(find "$HD_IDS_LOCK" -maxdepth 0 -mmin +0.17 2>/dev/null)" ] || rmdir "$HD_IDS_LOCK" 2>/dev/null
@@ -410,23 +454,37 @@ hd_id_give() {
   printf '%s' "$n"
 }
 
-# hd_adopt <terminal>: que bk conozca esa terminal. Un agente abierto desde Herdr (el + de las pestañas: un
-# claude o un codex sin etiquetas de bk) pasa a ser un chat de su proyecto (<proyecto>, <proyecto>-2…), así
+# hd_adopt <terminal>: que bk conozca esa terminal. Un agente abierto desde Herdr (el + de las pestañas: Claude,
+# Codex o Cursor Agent sin etiquetas de bk) pasa a ser un agente; las shells pasan a ser chats, así
 # bk ls, bk say, bk go y bk handoff andan con él igual que con los que abre bk chat. Y le da su número.
 # Imprime el número. No toca lo que no es un agente con pestaña (una shell, un popup, un subagente).
 # Vale también para el agente de otra máquina de Herdr (omarchy/t28): las etiquetas y los números se reparten
 # acá, así no se repiten entre máquinas.
 hd_adopt() {
-  local t="$1" j kind dir top name ws
+  local t="$1" j kind dir top name ws app argv title
   j=$(hd_hc get "$t" --json 2>/dev/null) || return 1
   [ "$(jq -r '.state // ""' <<<"$j" 2>/dev/null)" = live ] || return 0
   kind=$(jq -r '.labels["bk.kind"] // ""' <<<"$j" 2>/dev/null)
+  title=$(jq -r '.title // ""' <<<"$j" 2>/dev/null)
   case "$kind" in
-    chat|agent) ;;
+    agent) ;;
+    chat)
+      argv=$(jq -r '[.foreground.argv[]?] | join(" ")' <<<"$j")
+      case "$argv $title" in
+        *cursor-agent/versions/*|*cursor-agent\ --*|*"Cursor Agent"*)
+          dir=$(jq -r '.foreground.cwd // .cwd // ""' <<<"$j"); top=$(project_top "$dir"); name=$(project_of "$top")
+          ws="cursor-$(hd_label "$t" bk.id)"
+          hd_hc label "$t" bk.kind=agent "bk.win=$ws" "bk.project=$name" bk.role=cursor bk.adopted=1 >/dev/null 2>&1 || return 1 ;;
+      esac ;;
     "")
       [ -n "$(jq -r '.labels["herdr.tab"] // ""' <<<"$j")" ] || return 0
-      [ -n "$(jq -r '.status.app // ""' <<<"$j")" ] || return 0
-      dir=$(jq -r '.cwd // ""' <<<"$j")
+      app=$(jq -r '.status.app // ""' <<<"$j")
+      argv=$(jq -r '[.foreground.argv[]?] | join(" ")' <<<"$j")
+      case "$app $argv $title" in
+        *cursor-agent/versions/*|*cursor-agent\ --*|*"Cursor Agent"*) app=cursor-agent ;;
+      esac
+      [ -n "$app" ] || return 0
+      dir=$(jq -r '.foreground.cwd // .cwd // ""' <<<"$j")   # la de claude, no la de la shell (pudo hacer cd)
       case "$t" in
         */*)   # de otra máquina (<máquina>/<t>): la carpeta es de allá, así que el proyecto se le pregunta a
                # ella; si no tiene bk o no responde, el nombre de la carpeta
@@ -437,18 +495,28 @@ hd_adopt() {
           [ -d "$dir" ] || return 0
           top=$(project_top "$dir"); name=$(project_of "$top") ;;
       esac
-      ws="$name"; [ -z "$(hd_chat_term "$name")" ] || ws=$(hd_free "$name")
-      hd_hc label "$t" bk.kind=chat "bk.win=$ws" "bk.project=$name" bk.adopted=1 >/dev/null 2>&1 || return 1 ;;
+      if [ "$app" = cursor-agent ]; then
+        ws="cursor-$(hd_id_give "$t")"
+        hd_hc label "$t" bk.kind=agent "bk.win=$ws" "bk.project=$name" bk.role=cursor bk.adopted=1 >/dev/null 2>&1 || return 1
+      else
+        ws="$name"; [ -z "$(hd_chat_term "$name")" ] || ws=$(hd_free "$name")
+        hd_hc label "$t" bk.kind=chat "bk.win=$ws" "bk.project=$name" bk.adopted=1 >/dev/null 2>&1 || return 1
+      fi ;;
     *) return 0 ;;
   esac
   hd_id_give "$t"
 }
 
-# hd_id_win <n>: la ventana de bk con ese número, como la entienden go y say (i42, o chat:<nombre>)
+# hd_id_win <n>: la ventana de bk con ese número, como la entienden go y say (i42, pc/i42 o chat:<nombre>);
+# falla si no hay o si más de una máquina tiene ese número, para que agents.py pregunte cuál
 hd_id_win() {
-  local t; t=$(hd_id_term "$1"); [ -n "$t" ] || return 1
+  local ts t w
+  ts=$(hd_find "bk.id=$1")
+  [ -n "$ts" ] && [ "$(wc -l <<<"$ts" | tr -d ' ')" = 1 ] || return 1
+  t="$ts"; w=$(hd_label "$t" bk.win)
+  case "$t" in */*) w="${t%%/*}/$w" ;; esac
   case "$(hd_label "$t" bk.kind)" in
-    chat) printf 'chat:%s' "$(hd_label "$t" bk.win)" ;;
-    *)    printf '%s' "$(hd_label "$t" bk.win)" ;;
+    chat) printf 'chat:%s' "$w" ;;
+    *)    printf '%s' "$w" ;;
   esac
 }

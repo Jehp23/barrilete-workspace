@@ -443,9 +443,9 @@ export default class Agents extends View {
         .child(div().flex_1().min_w(0).truncate().text_color(r.kind === "wait" || r.kind === "done" ? t.dim : t.foreground).child(r.title))
         .child(h_flex().flex_none().gap(6).items_center().text_size(11).children(right));
       const extra = [];
-      // Elegido en un repo donde no se puede lanzar: el motivo entero, debajo (lo mismo que diría bk run)
-      if (on && r.kind === "free" && noWhy(r) && !err) extra.push(div().id("epic-nolaunch").mx(POP.pad).ml(indent).mb(4).text_size(11).text_color(t.blocked).truncate().tooltip(noWhy(r)).child(noWhy(r)));
-      if (err) extra.push(div().mx(POP.pad).ml(indent).mb(4).text_size(11).text_color(t.blocked).truncate().tooltip(err).child(err));
+      // Elegido en un repo donde no se puede lanzar: el motivo entero, debajo y en los renglones que haga falta (lo mismo que diría bk run)
+      if (on && r.kind === "free" && noWhy(r) && !err) extra.push(div().id("epic-nolaunch").mx(POP.pad).ml(indent).mb(6).text_size(11).line_height(1.4).text_color(t.blocked).child(noWhy(r)));
+      if (err) extra.push(div().id("epic-err").mx(POP.pad).ml(indent).mb(6).text_size(11).line_height(1.4).text_color(t.blocked).child(err));
       if (this.confirm === r.key) {
         // Un solo renglón: el comando y su carpeta a la izquierda, los botones a la derecha
         extra.push(h_flex().id("epic-confirm").mx(POP.pad).ml(indent).mb(6).px(10).py(5).gap(10).items_center().rounded(7).border_1().border_color(al(t.accent, "66")).bg(al(t.accent, "12")).text_size(11.5).text_color(t.muted)
@@ -817,7 +817,7 @@ export default class Agents extends View {
 
     if (collapsed) {
       return v_flex().size_full().min_h(0).bg(t.chrome).pt(4)
-        .child(v_flex().flex_none().max_h(200).overflow_hidden().children(this.lista.railSection(t)))
+        .child(v_flex().flex_none().max_h(200).overflow_hidden().children(this.lista.railSection(t, cx)))
         .child(div().flex_none().mx(22).my(6).h(1).bg(t.border))
         .child(v_flex().id("ag-list").flex_1().min_h(0).overflow_y_scrollbar().children(rows))
         .child(h_flex().h(30).flex_none().items_center().justify_center()
@@ -830,7 +830,7 @@ export default class Agents extends View {
     return v_flex().size_full().min_h(0).bg(t.chrome).pl(8).pr(4).pt(8).text_size(12.5)
       // Soltar lo que se arrastraba de la lista de espacios fuera de ella no mueve nada
       .on_mouse_up("left", (_e, cx) => { if (this.lista.drag) { this.lista.drag = null; cx.notify(); } })
-      .children(this.lista.section(t))
+      .children(this.lista.section(t, cx))
       .child(div().h(6).flex_none())
       // ÉPICAS: una tarjeta por épica; se pliega como los grupos de AGENTES. Sin épicas, no está.
       .when(epics.length > 0, (el) => el

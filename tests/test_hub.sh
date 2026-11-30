@@ -131,6 +131,26 @@ check_eq "$(hub status "$TMP/otro" | jq -c '[.project, .branch, .dirty]') $(hub 
 check_eq "$(hub status "$TMP/suelta" | jq -c '[.project, .branch, .dirty, .account]')" '["suelta","",0,null]' "status fuera de un repo: la carpeta, sin rama ni cuenta"
 out=$(hub status "$TMP/no-existe"); check_eq "$? $(jq -c '[.project, .branch, .working]' <<<"$out")" '0 ["","",3]' "status de una carpeta que ya no existe: no rompe la barra"
 check_eq "$(hub status "$TMP/suelta" --terminal t1 | jq -r .account) $(hub status "$REPO" --terminal t3 | jq -r .account) $(BK_ACCOUNT_CLAUDE=otra hub status "$TMP/suelta" | jq -r .account)" "trabajo null otra" "status: la cuenta de esa terminal (--terminal) o la del entorno"
+# Un popup no tiene login propio: toma la cuenta elegida para el espacio.
+mkdir -p "$XDG_STATE_HOME/bk/accounts/trabajo"
+echo claude >"$XDG_STATE_HOME/bk/accounts/trabajo/proveedor"
+echo '{"proj":{"claude":"trabajo"}}' >"$XDG_STATE_HOME/bk/accounts/.espacios.json"
+st '.terms.t4.labels = {"bk.kind":"popup"}' >"$TMP/state-next.json"
+cp "$TMP/state-next.json" "$HD_FAKE/state.json"
+check_eq "$(hub status "$REPO" --terminal t4 | jq -r .account)" "trabajo" "status: un popup usa la cuenta del espacio, no la principal"
+st '.terms.t4.labels = {}' >"$TMP/state-next.json"
+cp "$TMP/state-next.json" "$HD_FAKE/state.json"
+rm "$XDG_STATE_HOME/bk/accounts/.espacios.json"
+st '.terms.t4.labels = {"bk.kind":"popup"}' >"$TMP/state-next.json"
+cp "$TMP/state-next.json" "$HD_FAKE/state.json"
+check_eq "$(hub status "$REPO" --terminal t4 | jq -c '[.account,.email]')" '[null,null]' "status: popup sin cuenta del espacio no inventa el login principal"
+st '.terms.t4.labels = {} | .terms.t4.status = {"app":"codex"}' >"$TMP/state-next.json"
+cp "$TMP/state-next.json" "$HD_FAKE/state.json"
+check_eq "$(hub status "$REPO" --terminal t4 | jq -c '[.account,.email]')" '[null,null]' "status: Codex no muestra el login principal de Claude"
+st 'del(.terms.t4.status)' >"$TMP/state-next.json"
+cp "$TMP/state-next.json" "$HD_FAKE/state.json"
+st '.terms.t4.labels = {}' >"$TMP/state-next.json"
+cp "$TMP/state-next.json" "$HD_FAKE/state.json"
 # El mail de la cuenta: del .claude.json de la de siempre (HOME) o de la carpeta de bk account; sin preguntarle a Claude
 ACC="$XDG_STATE_HOME/bk/accounts"; mkdir -p "$ACC/trabajo" "$ACC/cdx"
 echo claude >"$ACC/trabajo/proveedor"; echo codex >"$ACC/cdx/proveedor"
@@ -188,7 +208,9 @@ check_eq "$(hub issues "$REPO" | jq -c '[.stale, (.items | map(.pr))]')" '[false
 rm -f "$TMP/sin-links"; old issues-o_r.json
 jq '. + [{"number":21,"title":"Nuevo","labels":[],"updatedAt":"","url":"","assignees":[]}]' "$TMP/gh-issues.json" >"$TMP/c.json" && mv "$TMP/c.json" "$TMP/gh-issues.json"
 check_eq "$(hub issues "$REPO" | jq -c '[.stale, .items[0].n]')" '[false,21]' "issues con la caché vencida y con red: trae lo nuevo"
-out=$(hub issues "$TMP/suelta" 2>"$TMP/err"); check_eq "$? [$out] $(has "$(cat "$TMP/err")" "no tiene un origin de GitHub")" "1 [] si" "issues fuera de un repo de GitHub: sale con 1 y lo dice"
+out=$(hub issues "$TMP/suelta" 2>"$TMP/err"); check_eq "$? [$out] $(has "$(cat "$TMP/err")" "no tiene un remoto de GitHub")" "1 [] si" "issues fuera de un repo de GitHub: sale con 1 y lo dice"
+g init -q -b main "$TMP/resp"; g -C "$TMP/resp" remote add respaldo "https://github.com/o/r.git"
+check_eq "$(hub issues "$TMP/resp" 2>/dev/null | jq -c '[.project, .repo]')" '["resp","o/r"]' "issues sin origin: usa el único remoto de GitHub (el workspace tiene solo respaldo)"
 
 # ---------- prs ----------
 cat >"$TMP/gh-prs.json" <<'EOF'
@@ -391,14 +413,14 @@ with open(path, "a") as f:
         "input_tokens": int(i), "output_tokens": int(o), "cache_read_input_tokens": int(cr)}}}, separators=(",", ":")) + "\n")
 PY
 }
-uso u1 hoy m1 claude-sonnet-5 "$REPO" 0 1000000 100000 5000000
-uso u1 hoy m2 claude-haiku-5-5 "$WT" 0 2000000 1000000 0
+uso u1 hoy m1 claude-sonnet-5 "$REPO/herdr/mods" 0 1000000 100000 5000000   # desde una subcarpeta: cuenta como proj
+uso u1 hoy m2 claude-haiku-5-5 "$WT/lib" 0 2000000 1000000 0
 uso u1 ayer m3 claude-sonnet-5 "$REPO" 1 500000 0 0
 uso u1 antes m4 claude-sonnet-5 "$REPO" 3 250000 0 0
 T=$(hub stats); cents='(.cost * 100 | round)'
 check_eq "$(jq -c "[.today.tokens, (.today | $cents), .today.cache_read]" <<<"$T")" '[4100000,470,5000000]' "stats: hoy, como bk tokens (tokens sin las lecturas de caché, que van aparte)"
 check_eq "$(jq -c ".today.by_model | map([.model, .name, .tokens, $cents])" <<<"$T")" '[["claude-sonnet-5","sonnet 5",1100000,400],["claude-haiku-5-5","haiku 5.5",3000000,70]]' "stats: hoy por modelo, el más caro primero"
-check_eq "$(jq -c ".today.by_project | map([.project, .tokens, $cents])" <<<"$T")" '[["proj",1100000,400],["proj#7",3000000,70]]' "stats: hoy por proyecto"
+check_eq "$(jq -c ".today.by_project | map([.project, .tokens, $cents])" <<<"$T")" '[["proj",1100000,400],["proj#7",3000000,70]]' "stats: hoy por proyecto (un chat en una subcarpeta cuenta para su repo o worktree)"
 check_eq "$(jq -c "[(.days | length), .days[-1].date, (.days[-4:] | map([.tokens, $cents]))]" <<<"$T")" "[30,\"$TODAY\",[[250000,50],[0,0],[500000,100],[9100000,470]]]" "stats: los últimos 30 días hasta hoy, con ceros donde no hubo uso (como bk stats: con las lecturas de caché)"
 check_eq "$(jq -c "[.streak, .total.tokens, (.total | $cents), .total.sessions]" <<<"$T")" '[2,9850000,620,3]' "stats: racha de días seguidos y totales"
 uso u1 hoy m5 claude-sonnet-5 "$REPO" 0 1000000 0 0
@@ -420,8 +442,9 @@ espera 10 grep -q 'mod.open' "$HD_FAKE/log"   # abrir el mod es lo último que h
 check_eq "$(grep -c 'mod.open {"name": "bk-aviso"}' "$HD_FAKE/log") $(ls "$AV" | grep -vc '\.json$') $(jq -c '[.title, .level]' "$HOME/.cache/bk/herdr-aviso.json")" '1 0 ["Roles","success"]' "_do: abre bk-aviso, no deja temporales en la cola y el archivo viejo queda con el último aviso"
 rm -rf "$AV"; out=$(bk _do --cwd "$WT" --title Carpeta -- _hub status); espera 15 hay 1
 check_eq "$(jq -r .branch "$(jq -r .log <<<"$out")")" "w7" "_do --cwd: el comando corre en esa carpeta"
-rm -rf "$AV"; bk _do --cwd "$REPO" -- approve nada >/dev/null; espera 15 hay 1
-check_eq "$(ultimo | jq -c '[.title, .level, .body]')" "[\"bk approve nada\",\"error\",\"bk: no hay una tarea pendiente 'nada' (bk tasks)\"]" "_do que falla: aviso error con la última línea; sin --title, el comando"
+# El comando que falla no es de una persona (approve, say): un agente que corre este test no lo puede lanzar (#45).
+rm -rf "$AV"; bk _do --cwd "$REPO" -- _do >/dev/null; espera 15 hay 1
+check_eq "$(ultimo | jq -c '[.title, .level, .body]')" "[\"bk _do\",\"error\",\"bk: uso: bk _do [--cwd DIR] [--title T] -- <args de bk…>\"]" "_do que falla: aviso error con la última línea; sin --title, el comando"
 rm -rf "$AV"; out=$(bk _do --title Sonido -- sound off); espera 15 hay 1
 check_eq "$(ultimo | jq -c '[.level, .body]') $(grep -c "$(printf '\033')" "$(jq -r .log <<<"$out")")" '["success","sonidos apagados"] 1' "_do: el texto del aviso va sin los colores que sí están en el log"
 rm -rf "$AV"; bk _do -- roles >/dev/null; bk _do -- tasks >/dev/null; espera 15 hay 2

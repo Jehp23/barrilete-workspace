@@ -1,7 +1,7 @@
 # barrilete-workspace
 
 Workspace personal de agentes sobre [Barrilete Kit](https://github.com/lautioliver/barrilete-kit), manejado desde la terminal.
-Los agentes corren en la sesión tmux `agents`; `bk ls`, la tira y `bk monitor` muestran su estado (rol, modelo, issue) y `bk checkpoints`, lo que te espera.
+Los agentes corren en tmux o Herdr; `bk ls`, la tira y `bk monitor` muestran su estado (rol, modelo, issue) y `bk checkpoints`, lo que te espera. Cursor Agent abierto en una terminal de Herdr también se adopta como ventana de agente.
 
 ```
 bk                 (workspace)      bk s             (sesiones)
@@ -31,7 +31,8 @@ siguen todos en la sesión `agents`. `bk open` sin argumento lista los workspace
 └──────────────────────────┴──────────────────┘
 ```
 
-- **Chat**: un `claude` donde hablás con los agentes (mensajes entre sesiones) y les respondés con `bk say`.
+- **Chat**: un `claude` donde hablás con los agentes (mensajes entre sesiones). Para responderles, usá `bk say` desde una
+  terminal humana separada: dentro del chat (`! bk say …`) se niega.
 - **Agentes en vivo**: un panel que se reparte entre los agentes que trabajan (encabezado con rol/modelo/estado
   y lo último que dijeron); los terminados van abajo en una línea. Solo lectura.
 - Las proporciones se reacomodan solas al conectarse o redimensionar (hooks de tmux → `bk _layout`).
@@ -67,12 +68,13 @@ siguen todos en la sesión `agents`. `bk open` sin argumento lista los workspace
   (sesión, workspace y número, rama, cuenta: lo completa bk, no el agente), hecho, falta (empezando por el primer paso),
   te espera a vos, no tocar y archivos y comandos; como mucho 40 líneas. Queda en
   `~/.local/state/bk/handoffs/<session_id>.md`. Lo pide el aviso rojo, o vos: `bk handoff [N]` se lo pide al chat del
-  workspace N (desde el mismo chat, `! bk handoff` imprime el pedido). `bk chat --desde N` (o «↪ Seguir desde ws N» en
+  workspace N (desde Claude, `! bk handoff` imprime el pedido; desde Codex, corré `bk handoff` en su terminal). `bk chat --desde N` (o «↪ Seguir desde ws N» en
   `alt+n`) abre un workspace más en la misma carpeta y con la misma cuenta, con el resumen como primer mensaje (va como
-  argumento de `claude`, sin `send-keys`), lo borra y te pregunta si cierra el viejo. `bk handoff --listos`: los que hay. Los tres están también en la paleta (`alt+k`). Mientras espera, la tira
+  argumento del proveedor de origen, sin `send-keys`), lo borra y te pregunta si cierra el viejo. Codex registra su sesión con `hooks/codex_handoff.py` y, al terminar el turno que guardó el resumen, bk abre el chat nuevo con Codex. `bk handoff --listos`: los que hay. Los tres están también en la paleta (`alt+k`). Mientras espera, la tira
   marca ese workspace con `↪` (en lugar del `▪` de contexto) y `bk s` marca su fila con `↪`, también en recientes.
-  **El chat nuevo se abre solo**: cuando el agente guarda el resumen, el hook (`lib/context_hook.py`, en el Write de
-  ese archivo) corre `bk handoff --listo <sesión>`. Si lo pediste vos con `bk handoff`, bk abre el chat nuevo en el
+  **El chat nuevo se abre solo**: cuando Claude guarda el resumen, su hook (`lib/context_hook.py`, en el Write de
+  ese archivo) corre `bk handoff --listo <sesión>`; Codex hace lo mismo al terminar el turno que lo guardó (`Stop`,
+  `hooks/codex_handoff.py`). Si lo pediste vos con `bk handoff`, bk abre el chat nuevo en el
   momento (`bk chat --desde`); si lo pidió el aviso rojo, no abre nada solo: con Herdr sale un aviso «Resumen listo»
   que lo abre al hacerle clic (`bk handoff --seguir`, el resumen listo más nuevo; dura diez minutos), y con tmux queda
   la marca `↪` como siempre. Una sola vez por pedido, aunque el agente guarde el archivo de nuevo; con tmux, fuera de
@@ -103,8 +105,12 @@ cambió en el repo. Un layout, un tema o una tecla que retocaste quedan como est
 pisan con los del repo (se editan acá).
 
 - **Un espacio por proyecto**: `bk` en la carpeta del proyecto abre (o muestra) el espacio `<proyecto>` con su
-  chat en la pestaña `chat`. `bk chat` suma otra pestaña (`chat-2`…), `bk chat --rama X` abre el espacio
-  `<proyecto>-<x>` en su worktree y `bk chat --suelto` va al espacio `chats`.
+  chat en la pestaña `chat`. `bk chat` pregunta qué proveedor usar (`agy`, `codex`, `cc` o `cursor`) y suma otra pestaña (`chat-2`…); `bk chat --rama X` abre el espacio
+  `<proyecto>-<x>` en su worktree y `bk chat --suelto` va al espacio `chats`. `--proveedor <proveedor>` o
+  `BK_CHAT_PROVIDER=<proveedor>` lo elige sin
+  preguntar y fija qué abre, con la cuenta de ese proveedor (con tmux, también el chat de `bk` y el de `--suelto`); en `bk chat`,
+  y con tmux también en `bk`, un nombre que no está en la lista falla. Sin terminal (lo que lanza un panel de Herdr con
+  `bk _do`) no hay menú: sin proveedor elegido abre Claude. Por eso `alt+n` pregunta el proveedor en el panel.
 - **Una pestaña por agente**: `bk run`, `fix`, `review`, `plan` y `orchestrate` lanzan al agente en una pestaña
   del espacio de su proyecto (`i42`, `pr57`…) sin sacarte de la que estás mirando. Herdr muestra su estado.
 - **Nombres vivos** (`lib/names.py`): el título que Claude le pone a un chat sale del primer mensaje y no cambia más.
@@ -126,7 +132,7 @@ pisan con los del repo (se editan acá).
   `bk stop` y `bk watch` leen el número igual: `bk stop 7` cierra el agente de la ventana 7, no el del issue 7
   (ese es `bk stop i7`).
 - **Adopción**: un agente abierto desde Herdr (el `+` de las pestañas: no tiene etiquetas de bk) pasa a ser un
-  chat de su proyecto. Toma el nombre `<proyecto>` (o `<proyecto>-2`… si ya es de otro chat) y su número, y desde
+  chat de su proyecto. Cursor Agent pasa a ser agente y recibe estado por los hooks del proyecto. Toma el nombre `<proyecto>` (o `<proyecto>-2`… si ya es de otro chat) y su número, y desde
   ahí `bk ls`, `say`, `go` y `handoff` andan con él como con los de `bk chat`. Solo se adopta una terminal viva,
   con pestaña y que informa estado de agente: una shell no se toca. Lo hace la barra de estado de `bk-lavanda`
   cada 1,5 s, una vez por terminal (`bk _adopt <terminal>`), y también `bk handoff --term`.
@@ -134,10 +140,16 @@ pisan con los del repo (se editan acá).
   manejan desde acá. Su terminal tiene la dirección `<máquina>/<t>` y se adopta igual (el proyecto se le pregunta
   a esa máquina; los números de ventana se reparten acá, así no se repiten). El estado lo anota el hook de allá:
   bk lo trae con `hc exec --on <máquina> bk _states`, lo guarda 5 s (`BK_REMOTE_TTL`) y a una máquina que no
-  responde le vuelve a preguntar recién a los 30 s, con un tope de 4 s por consulta (`BK_REMOTE_TIMEOUT`).
+  responde le vuelve a preguntar recién a los 30 s, con un tope de 4 s por consulta (`BK_REMOTE_TIMEOUT`). A todas a la vez: dos colgadas no suman dos esperas.
+  `bk ls` lista los agentes y chats de todas las máquinas (aunque dos máquinas repitan el nombre de ventana) con su
+  columna de máquina (`local` o el nombre de `hc machine ls`). `bk say`, `bk peek` y `bk go` aceptan `<máquina>/<n>`
+  (el número fijo de ventana o el del issue/PR en esa máquina, o `<máquina>/<nombre>`) o un nombre que se busca en
+  todas las máquinas: si coincide en más de una, pregunta cuál en la terminal (o sale con 3 sin terminal). `bk say`
+  entrega con `hc send <máquina>/<t>` respetando la misma protección de menú abierto; si el agente remoto trabaja,
+  `hc exec --on <máquina> bk say` lo encola en su tarea allá (`--now` escribe directo).
   Para eso la otra máquina necesita `bk` en el PATH con el backend en herdr y los hooks de Claude registrados.
-  `BK_REMOTE=0` lo apaga. Lo que depende de archivos de esa máquina todavía sale vacío para sus agentes: el
-  título del issue, los subagentes, las tareas y la cola de `bk say`.
+  `BK_REMOTE=0` lo apaga. En `bk ls`, lo que depende de otros archivos de esa máquina todavía sale vacío para sus
+  agentes: el título del issue, los subagentes, las tareas y cuántos mensajes tiene en cola.
 - **Todo con teclas**: `herdr/keys.json` se suma al `keys.json` de Herdr sin pisar las teclas que ya hacen otra
   cosa (dice cuáles quedaron ocupadas) y con respaldo en `keys.json.antes-de-bk`. Las que había puesto una versión
   anterior de bk y siguen igual se actualizan: `alt+1…9` iba al espacio N y ahora va a la ventana N; `alt+,` abría
@@ -153,24 +165,24 @@ pisan con los del repo (se editan acá).
   | Tecla | Qué hace | Corre |
   |---|---|---|
   | `alt+k` | Comandos: todo lo que se puede hacer, por nombre y con su tecla. Planear y orquestar se lanzan desde acá | `bk plan`, `bk orchestrate`… |
-  | `alt+i` | Implementar un issue: los abiertos del proyecto que mirás. Enter lanza al agente (o va a su pestaña si ya corre); Tab cambia el rol | `bk run <n>` |
+  | `alt+i` | Implementar un issue: los abiertos del proyecto que mirás (del remoto de GitHub: `origin` o, si no hay, el que haya). Enter lanza al agente (o va a su pestaña si ya corre); Tab cambia el rol | `bk run <n>` |
   | `alt+r` | Revisar o corregir un PR. Enter lanza al reviewer, o lo aprueba si el kit ya lo propuso; Tab pide una instrucción y lanza el fix; ctrl+g vuelve a correr los checks que fallaron; ctrl+o lo abre en GitHub | `bk review`, `bk approve`, `bk fix`, `bk rerun --go` |
   | `alt+e` | Te esperan: tareas y aprobaciones. Enter lanza el reviewer propuesto o va a la pestaña del agente; Tab suma el historial | `bk approve` |
   | `alt+p` | La épica del chat que mirás (si no tiene y hay varias, una lista para elegir): sus sub-issues por estado, quién espera a quién y el camino más largo. Enter va al agente o, sobre uno libre, lo lanza con confirmación. En un repo donde no se puede lanzar (sin barrilete-kit 2 o más nuevo, como uno con el kit 0.9) no ofrece «Lanzar»: dice por qué, lo mismo que diría `bk run` (`lib/kit_check.py`); `g` abre GitHub | `bk run <n>` |
   | `alt+t` | El panel derecho en la pestaña TODO: los pasos del issue que trabaja el chat que mirás (el issue sale como en `alt+p`), las casillas `- [ ]` de su cuerpo por sección, tildadas o no. Solo lee; el clic en el issue lo abre en GitHub. Otra vez `alt+t` vuelve a Estado | `bk _todo` |
   | `alt+a` | Agentes: los que te esperan arriba y, al lado, lo último de la terminal del elegido. Enter va a su pestaña, Tab le escribe, ctrl+x dos veces lo cierra, ctrl+o lo espía | `bk say`, `bk stop` |
-  | `alt+n` | Nuevo: chat, chat en una rama, chat con nombre, el resumen de este chat para seguir en uno nuevo (abre `alt+h`), terminal, chat suelto, otro proyecto (o una ruta) y seguir desde un resumen listo | `bk chat …`, `bk open` |
+  | `alt+n` | Nuevo: chat, chat en una rama, chat con nombre, el resumen de este chat para seguir en uno nuevo (abre `alt+h`), terminal, chat suelto, otro proyecto (o una ruta) y seguir desde un resumen listo. Los chats preguntan después con qué proveedor abrir: Claude Code, Codex, Antigravity o Cursor Agent (escape vuelve) | `bk chat … --proveedor P`, `bk open` |
   | `alt+s` | Sesiones: saltar a una abierta o retomar una reciente en un chat nuevo; ctrl+x dos veces cierra una abierta (una que siguió de otros chats abiertos: ctrl+x una vez abre el popup de su cadena «antes») | `bk _hub session-go`, `bk stop` |
   | `alt+h` | Resumen y seguir en un chat nuevo: se lo pide al chat que mirás, dejándolo abierto o cerrándolo cuando el nuevo abre. Abajo, los resúmenes listos | `bk handoff --term <t> [--cerrar]`, `bk chat --desde` |
   | `alt+g` | El panel derecho en la pestaña Cambios: lo sin commitear del proyecto y de los worktrees de los agentes. El clic en un archivo abre su diff en un popup (esc lo cierra). Otra vez `alt+g` vuelve a Estado | |
   | `alt+b` | Ramas de todos los proyectos, separadas por proyecto (el que mirás primero): si ya entró (PR mergeado o `bk land`), su PR, su worktree y lo sin commitear. Enter abre un chat en su worktree (o le crea uno); ctrl+x dos veces la borra, solo si no se pierde nada; ctrl+o abre su PR | `bk chat --carpeta`, `bk _hub branch-rm` |
-  | `alt+u` | Uso y costo: hoy, el mes, los últimos 30 días, por modelo y por proyecto | |
+  | `alt+u` | Uso y costo: hoy, el mes, los últimos 30 días, por modelo y por proyecto (un chat en una subcarpeta cuenta para su repo o worktree) | |
   | `alt+/` | Hoja de teclas: lee el `keys.json` de Herdr y dice qué hace cada una; Enter la corre | |
   | `alt+m` | Radio | `bk song …` |
   | `alt+,` | Aspecto: tema, paneles, tamaño y fuente de la terminal | |
   | `alt+1…9` | Ir a la ventana con ese número fijo | |
   | `alt+shift+1…9` | Ir al agente N del espacio que mirás, en el orden de las pestañas | |
-  | `alt+c` | Chat nuevo en el proyecto que mirás, sin menú | `bk chat` |
+  | `alt+c` | Chat nuevo en el proyecto que mirás, sin menú: el proveedor de `BK_CHAT_PROVIDER` o Claude (para elegirlo, `alt+n`) | `bk chat` |
   | `alt+j` | Ir al próximo que te espera: primero los que preguntan, después los que terminaron; cada pulsación pasa al siguiente | |
   | `alt+0` | Volver a la pestaña donde estabas | |
   | `alt+q` | Volver al chat del espacio | |
@@ -226,7 +238,8 @@ pisan con los del repo (se editan acá).
   es su dirección (`t7`), que el hook de estado toma de `HC_TERMINAL_ID`.
 - **Qué está probado**: con un Herdr falso (`tests/herdr_fake.py`), `tests/test_herdr.sh` prueba los comandos de
   `lib/herdr.sh`, el instalador (teclas, mods, paneles, temas, layout y vista previa), los números fijos, la
-  adopción y `bk handoff --term/--cerrar`; `tests/test_side.sh`, los datos del lado derecho; `tests/test_hub.sh`,
+  adopción y `bk handoff --term/--cerrar`; `tests/test_herdr_remoto.sh`, `bk ls`, `say`, `peek` y `go` entre varias
+  máquinas (nombres repetidos, encolado remoto, menú abierto y máquina caída); `tests/test_side.sh`, los datos del lado derecho; `tests/test_hub.sh`,
   los de los paneles. Partes de algunos mods corren en `node`, sin Herdr (`tests/test_herdr_subagents.sh`,
   `tests/test_herdr_tasks.sh`, `tests/test_herdr_lineage.sh`, `tests/test_herdr_cerrar.sh`, `tests/test_herdr_epica.sh`). Lo que no está probado: apretar las teclas. macOS no deja mandarle teclas a Herdr
   desde un script, así que ninguna prueba recorre tecla → mod → acción dentro de la app.
@@ -251,15 +264,22 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
 
 ## Hablar con los agentes sin entrar
 - `bk peek [ventana]`: la pantalla de un agente (sin ventana: las últimas líneas de todos).
-- `bk say <ventana> "…"`: escribe en su ventana como si fuera tu teclado, así que vale como tu respuesta
-  (aprobar un plan, publicar una review). Pensado para que lo corras vos (`! bk say …` desde el chat):
-  un agente no aprueba en tu nombre.
+- `bk say <ventana> "…"`: escribe en su ventana como si fuera tu teclado; sirve para responder un menú o aprobar un plan.
+  Corré `bk say` desde una terminal humana separada, fuera del chat o la sesión del agente. Los guardrails bloquean el
+  comando dentro de herramientas de agentes (también dentro de `bk _do` y `bk _do_run`) y el CLI verifica el proceso
+  que lo invoca.
+  Desde #57, `bk say`, `bk approve` y `bk supervisor approve|cancel` piden además la confirmación de una persona con
+  Touch ID o la contraseña del sistema (macOS LocalAuthentication), antes de ejecutar nada. Si cancelás, el mecanismo
+  no está disponible o hay error, la operación se deniega. No hay alternativa por terminal. El diálogo muestra solo la
+  operación y el destino (la ventana, la tarea o el run), nunca el texto del mensaje.
 - `bk watch [ventana]`: espejo en vivo de un agente; sin ventana toma el próximo libre.
 - `bk fix <pr> "instrucción"`: implementer sobre la rama de un PR abierto, reusando su worktree.
 
 - `bk run` reusa el kit: `routing.py` elige el rol y `prepare.sh --worktree` asigna el issue y crea el worktree.
 - `roles.yml` dice qué provider/modelo corre cada rol; un proyecto lo pisa con `.barrilete/roles.yml`.
-- Perfiles de modelos (`bk profile`, `profiles.yml`): un juego de provider/modelo por rol (`normal`, `barato`, `a-fondo`)
+  El modo (`bk` o `sub`) también sale de ahí, pero `/orchestrate` lanza como agente `bk` solo al `implementer`:
+  `reviewer` e `implementer-light` corren siempre como `sub` (kit/ADR-004).
+- Perfiles de modelos (`bk profile`, `profiles.yml`): un juego de provider/modelo por rol (`normal`, `barato`, `a-fondo`, `codex`)
   que se cambia de una vez y vale para todos los proyectos. `bk profile barato` lo elige y `bk profile off` vuelve a
   `roles.yml`; en `alt+k` hay un renglón «Usar el perfil …» por perfil y «Perfiles de modelos y tareas…» abre el panel
   (→ edita un perfil, enter en un rol elige el modelo, «Otro…» acepta cualquier `provider/modelo`, así un perfil mezcla
@@ -280,7 +300,14 @@ caída, así que la lista puede traer chats que cerraste a propósito: para eso 
   sesión iniciada (`bk models --providers`): claude y codex según sus cuentas (`bk account`), gemini si tiene clave
   (variable de entorno, `~/.gemini/oauth_creds.json` o el llavero; solo se mira que exista).
 - `--dry-run` en cualquier comando de agentes, y en `bk ws` y `bk chat` (también `--rama`, `--suelto` y `--desde`), muestra qué haría sin lanzar ni abrir nada.
-- Provider `codex`: preparado pero sin probar. Las barandas y los eventos de las tareas le llegan por el `.codex/hooks.json`
+- Perfiles de Codex (`codex/`, `bk codex`): `bk codex install` copia a `~/.codex` tres perfiles que gastan menos tokens
+  (`bk-orquestador`, `bk-implementador`, `bk-liviano`; las cuentas de `bk account` los ven por symlink) y `bk codex`
+  dice si están al día. Un agente `codex` arranca con el de su rol (`codex -p bk-implementador -m <modelo>`: el modelo
+  sigue saliendo del perfil de bk); sin el archivo instalado, sin `-p`. Apagan plugins, apps, navegador, computer use e
+  imágenes, que se mandan en cada llamada: el contexto de un turno baja de 21,9k a 14,9k–18,6k tokens (medido con
+  Codex 0.170; detalle en `codex/README.md`). `bk ask` no los usa (`imagenes` necesita generar imágenes). El perfil de
+  bk `codex` pone el implementer en `codex/gpt-6.2-sol` y deja el resto en Claude.
+- Provider `codex`: los perfiles se probaron con `codex exec`; lanzar un agente `codex` desde bk, todavía no. Las barandas y los eventos de las tareas le llegan por el `.codex/hooks.json`
   del proyecto (los trae el kit), pero no está verificado que Codex los dispare igual que Claude Code.
 
 - `bk song` reproduce radios de techno/house en segundo plano con mpv (`bk song help`); un género que no está en la lista se busca en radio-browser.info.
@@ -297,7 +324,7 @@ eventos, en `~/.local/state/bk/tasks/<proyecto>/<id>/` (`task.json` y `events.js
   agente lo toma como su primer paso y `bk done` lo suelta. Si el candado es de otro agente vivo, `bk run` no lanza.
 - El agente cierra con `bk done pr <n>` (o `blockers`, `dropped "…"`, `escalate "…"`); si termina sin cerrarla queda
   `incomplete`, y `bk stop` la deja `cancelled`.
-- Su PR propone `pr<n>-reviewer`, que arranca solo con `bk approve`. Con `--orchestrated` (lo usa `/orchestrate`) no hay
+- Su PR propone `pr<n>-reviewer`, que arranca con `bk approve` desde una terminal humana separada. Con `--orchestrated` (lo usa `/orchestrate`) no hay
   propuesta: el orquestador lanza al reviewer.
 - `bk say` a un agente que trabaja se encola hasta que termine el turno (`--now` para ya).
 - `bk tasks` las lista con su carpeta; `bk tasks prune --yes` borra las terminadas (nada se borra solo).
@@ -306,14 +333,15 @@ eventos, en `~/.local/state/bk/tasks/<proyecto>/<id>/` (`task.json` y `events.js
 
 `bk backend herdr` instala también `bk-lavanda`. Activarlo:
 `herdr-app do layout.switch --name bk-lavanda`.
-A la izquierda, la marca, los espacios y los agentes, cada uno con el chip de su número de ventana y su marca de
+A la izquierda, la marca (un barrilete de silueta simple, con fondo del color del estado), los espacios y los agentes, cada uno con el chip de su número de ventana y su marca de
 estado; angosta queda en un riel con solo los chips. En el centro, las pestañas y los panes, cada pane con su
 cabecera (número, programa, qué hace, carpeta y rama). A la derecha, tres pestañas: Estado, con dos tarjetas
 (sesión y GitHub); TODO, los pasos del issue del chat que mirás (`alt+t`); y Cambios, lo sin commitear, con el diff de
-cada archivo en un popup al hacerle clic (`alt+g`). `alt+.` esconde el panel. Abajo, la barra de estado: proyecto, rama, cuenta, qué te espera, uso de hoy, CPU y memoria de cada computadora, radio y las
+cada archivo en un popup al hacerle clic (`alt+g`). `alt+.` esconde el panel. Abajo, la barra de estado: proyecto, rama, cuenta, qué te espera, uso de hoy, CPU y memoria de cada computadora (`cpu 3%  mem 56%`), radio y las
 teclas de comandos y de la hoja de teclas. La cuenta es la de Claude de la terminal que mirás: su mail (de su
-`.claude.json`, sin preguntarle a Claude) y, si no es la de siempre, el nombre de `bk account` delante; el panel
-derecho muestra lo mismo. Un clic en ella abre el panel Cuentas para cambiarla. La marca de estado es la misma en todos, con los colores `blocked`, `done` y `working`
+`.claude.json`, sin preguntarle a Claude), una sola vez; si no hay mail, muestra el nombre de `bk account`.
+En un popup muestra la cuenta elegida para el espacio, no el login principal de Claude. El panel derecho muestra
+la cuenta de su terminal. Un clic en ella abre el panel Cuentas para cambiarla. La marca de estado es la misma en todos, con los colores `blocked`, `done` y `working`
 del tema: en `bk-neon`, ámbar te espera, verde listo y rosa trabajando.
 
 **Espacios en carpetas.** La lista de espacios se ordena a mano y se agrupa en carpetas de un nivel. El botón de
@@ -324,18 +352,22 @@ quedan sueltos). Un clic en la carpeta la pliega; plegada muestra lo más urgent
 que estás mirando. Cada carpeta y cada espacio puede tener color (una muestra del tema o un `#rrggbb`; el espacio
 usa el de su carpeta si no eligió uno) e imagen: en el diálogo, soltá el archivo o pegá su ruta (png, jpg, webp o
 svg, hasta 1 MB); `bk _logo` la copia a `mods/bk-agentes/logos/` de Herdr, que es de donde Herdr muestra imágenes.
-- Un espacio se recuerda por su nombre, no por su id: bk abre siempre `<proyecto>` para un proyecto, así que
-  cerrarlo y reabrirlo conserva lugar, color e imagen. Renombrarlo también.
-- Un espacio nuevo cae debajo del de su proyecto (la etiqueta `bk.project` de sus terminales), en su carpeta: el
-  worktree de una rama queda con su proyecto. Si no hay ninguno, va suelto al final.
-- Uno cerrado que acomodaste en una carpeta sigue ahí, apagado: un clic lo reabre (`bk open` en su carpeta) y
-  `Quitar de la lista` lo olvida. Los que nunca tocaste se olvidan solos al cerrarse.
+- Un espacio se recuerda por `<nombre>@<hostname>` (también los locales; repetidos `nombre#2@<hostname>`, ADR-001), no
+  por su id: bk abre siempre `<proyecto>` para un proyecto, así que cerrarlo y reabrirlo conserva lugar, color e imagen,
+  renombrarlo también, y el mismo proyecto abierto en dos máquinas son dos filas distintas (los remotos muestran
+  `@<máquina>` en la barra). Al leer una lista guardada antes (`clean`), una clave sin `@` se toma como local y
+  `<nombre>@<alias>` pasa al `host` real de ese alias si la máquina está conectada (`bk _espacios hosts`).
+- Un espacio nuevo cae debajo del de su proyecto en la misma máquina (la etiqueta `bk.project` de sus terminales), en su
+  carpeta: el worktree de una rama queda con su proyecto. Si no hay ninguno, va suelto al final.
+- Uno cerrado de esta máquina que acomodaste en una carpeta sigue ahí, apagado: un clic lo reabre (`bk open` en su
+  carpeta) y `Quitar de la lista` lo olvida. Los que nunca tocaste se olvidan solos al cerrarse.
 - El orden de Herdr sigue al de la lista (`space.move`): `space.next`/`space.prev` y los agentes "por espacio" van
   como los ves. Cada máquina queda en su bloque, como en Herdr.
 - El estado es un solo valor de Herdr, `shared` `bk.espacios` (en su `shared.json`); las carpetas plegadas, del
   panel. Las reglas están en `herdr/mods/agentes/espacios.js` (sin dibujo; el menú lleva su copia), la lista en
-  `lista.js` y el diálogo en `editar.js`. Tests: `tests/test_espacios.sh` (necesita `node`): el modelo, la lista y
-  el diálogo con un Herdr falso que hace de mouse, y `bk _logo`. Lo que no prueba: arrastrar dentro de la app.
+  `lista.js` y el diálogo en `editar.js`. Tests: `tests/test_espacios.sh` y `tests/test_espacios_maquinas.sh` (necesitan
+  `node`): el modelo, las dos máquinas con un Herdr falso, la lectura de listas viejas, la lista y el diálogo haciendo
+  de mouse, y `bk _logo`. Lo que no prueban: arrastrar dentro de la app.
 El layout nombra un par de temas, `bk-neon` con la apariencia oscura y `bk-dia` con la clara, y la fuente de la
 interfaz, SF Mono; la
 de la terminal es la tuya (`alt+,` la cambia, y también el tema, el tamaño y qué paneles se ven).
@@ -430,7 +462,33 @@ dice qué haría y solo mira.
   actualiza recién al correr `bk checkpoints`. Sin red, la caché queda como estaba. Test: `tests/test_prs.sh`, con un
   `gh` falso.
 
+## Supervisión local (`bk supervisor`)
+`bk supervisor propose` lee un `bk.supervisor-plan.v1` cerrado desde stdin. `bk supervisor approve <run_id>` presenta el plan en una terminal humana separada y reserva issues/PRs y slots bajo un lock atómico: máximo tres implementadores, una review por PR. Si no hay slots, queda en cola; los hotfix van primero y no interrumpen. `bk supervisor status` muestra el estado local, con los leases de cada plan, y `cancel` libera una propuesta o reserva con confirmación humana, solo antes de que se reclame o arranque cualquiera de sus leases. El store y el bus están bajo `~/.local/state/bk/supervisor/` (o `XDG_STATE_HOME`); los planes terminados y los eventos se retienen 30 días. Una alta del bus cortada a mitad (la última línea sin fin de línea) se descarta; cualquier otra línea inválida frena sin modificar nada.
+
+Al reservar, cada asignación (relanzamientos incluidos; los subagentes implementadores no se habilitan por ahora, ver ADR-003) recibe un lease `reserved`. En Claude Code, `session_mark.py` (hook de `SessionStart` y `SessionEnd` de `.claude/settings.json`) escribe `sessions/claude-code-<session_id>.json` en el estado del supervisor (0600, escritura atómica, solo metadatos) con el PID del proceso `claude`, su hora de inicio y `BK_RUN_ID` y `BK_LEASE_ID` si son válidos, y `implementer_guard.py` (`PreToolUse` sobre `Agent`) niega un subagente `implementer` o `implementer-light` dentro de una sesión lanzada por `bk` con lease. El adaptador sigue sin registrarse y `bk run` sin reservar. El ciclo es `reserved → running → stale → completed|released`: un adaptador de harness confirma el inicio (PID con su hora de inicio y sesión del harness) y renueva el heartbeat cada 60 s en el estado, sin escribir eventos. `bk supervisor reconcile` marca `stale` un lease sin heartbeat por más de 5 minutos, sin soltar issue ni slot; si después llega un heartbeat con la misma identidad (PID, hora de inicio y sesión) y el adaptador confirma el proceso y la sesión vivos, vuelve a `running` y deja un evento `lease.recovered`. Lo libera (`released`) solo si verifica que el proceso y la sesión del harness ya no existen; si no puede verificarlo, lo informa en `needs_human`. No hay liberación forzada. Un plan se cierra cuando todos sus leases terminan, y eso promueve la cola. Hoy no hay ningún adaptador verificado (`verified_harnesses` vacío en `status`): ningún lease puede arrancar ni cerrarse, y `bk supervisor` no lanza agentes. `--dry-run` solo valida o muestra (`reconcile --dry-run` informa sin escribir).
+
+
+`bk run <issue> --supervised <run_id> <lease_id>` es la entrada al lanzamiento supervisado desde el worktree del
+plan aprobado. Reclama el lease antes de crear el proceso. Para Agy headless, enlaza el ID del `init` de
+`stream-json` con su marca de sesión principal y comprueba PID y hora de inicio. Si falta evidencia, el lease
+conserva issue y slot y `bk supervisor reconcile` informa el caso en `needs_human`. Esta entrada permanece cerrada
+mientras se completan las barandas del ADR-003. `/orchestrate` usa esta entrada cuando despacha una asignación
+de Agy de un plan aprobado por el supervisor, con el worktree y el lease de esa asignación. Herdr comparte el estado de los
+agentes entre máquinas. El store y el bus del supervisor quedan en la máquina que reserva el lease.
+
 ## Retroalimentación (`bk learn`)
+`bk routing dispatch` y `bk routing outcome` leen un objeto JSON por stdin y anexan eventos validados al store local
+`${XDG_STATE_HOME:-~/.local/state}/bk/routing/events.jsonl`; `bk routing summary` muestra métricas de la ventana reciente
+y el archivo de agregados mensuales, sin IDs de tarea, issue o repo. Ningún evento individual dura más de 180 días: cuando la línea más
+vieja de una tarea (`run_id` + `task_id`) vence, la tarea entera se suma a `aggregates.json` (celdas por mes y
+proveedor/modelo/harness/rol/tipo/área, con conteos de conocidos y desconocidos, sin IDs ni texto) y sus líneas se
+borran. `dispatch` y `outcome` anexan primero y compactan bajo el mismo lock; `summary` compacta antes de leer.
+`bk routing compact [--dry-run]` lo hace a
+mano (o solo cuenta qué haría) y `bk routing aggregates` muestra los agregados. Todo pasa bajo un `flock` del store, y la
+compactación se puede cortar en cualquier punto: la próxima operación la termina o la deshace, y repetirla no cuenta dos
+veces. `bk --dry-run routing dispatch|outcome` solo valida; `bk --dry-run routing compact` informa sin escribir. Este registro no se sincroniza ni se envía a los proveedores. El contrato y sus gates siguen propuestos en
+[`ADR-002`](docs/decisions/ADR-002-retroalimentacion-del-ruteo-local.md); estos comandos no despachan agentes.
+
 `lib/learn.py` lee los transcripts y registra desvíos en el vault de Obsidian (`~/Documents/Obsidian Vault/agents`):
 barandas, verificaciones fallidas, contratos de subagentes (patrones automáticos) y tus correcciones, rechazos
 e interrupciones (para leer en el resumen del día). Un patrón repetido ≥3 veces en 14 días propone una lección;
@@ -469,6 +527,17 @@ generada (`lib/bitacora.py` y el `scripts/agents/bitacora.py` del kit, que #343 
 
 `~/.config/tmux/tmux.conf` es un enlace simbólico a este repo: se edita acá y queda versionado.
 
+## OpenCode (v2.3.2) + guardrails BK
+
+El repo incluye integración local para OpenCode: `opencode.jsonc` + plugin `.opencode/plugins/bk-guardrails/`.
+Reutiliza `scripts/agents/guardrails.py`, `lib/land.py hook` y `scripts/agents/task_events.py` (sin duplicar lógica).
+
+- **Denegado por config**: `git push`, `git tag`, `gh release create`, `gh pr merge`, `bk say`, `bk approve`, `--no-verify`, `.env*`.
+- **Falla cerrado**: si el guardrail no puede correr, el plugin frena el shell; un deny de `lib/land.py hook` frena la edición.
+- **Pide confirmación**: `.github/**`, `package.json`, `gh workflow *`, los archivos del propio guardrail y los intérpretes (`bash`, `sh`, `python3`, `node`).
+- **Límites**: con `opencode run --auto` se auto-aprueban asks no denegados; sin `--auto` en no interactivo se rechazan; en TUI el ask debe confirmarlo una persona. `BK_TASK_DIR` controla eventos de tarea; sin él no se escriben. No reemplaza `githooks/reference-transaction`.
+- Detalle: `docs/agents/opencode.md`.
+
 ## Hook de estado (`hooks/agent_state.sh`)
 Un hook de Claude Code anota el estado de cada sesión (trabajando, te espera, terminó, en segundo plano), su rol, modelo,
 issue y pane en `~/.cache/sketchybar/agents/<sesión>.json`; de ahí leen `bk ls`, la tira, el riel, `bk monitor`, `bk s` y
@@ -486,7 +555,7 @@ apunta al hook. Al cambiar esa ruta en `settings.json` se pueden borrar el enlac
 ### Tareas en Herdr
 
 Las tareas del kit se ven con `alt+e`: por aprobar, te esperan y en marcha; Tab suma el historial. Enter sobre un
-reviewer propuesto corre `bk approve <tarea>`; sobre una tarea con agente, va a su pestaña. La barra de estado dice
+reviewer propuesto se lanza con `bk approve <tarea>` desde una terminal humana separada; sobre una tarea con agente, va a su pestaña. La barra de estado dice
 cuántas te esperan y su clic abre el mismo panel. Los datos son los de `bk _tasks` (lo mismo que `bk tasks --json`,
 con el título de cada issue o PR: de la caché de `bk ls`; lo que falta se le pide a GitHub, hasta 8 por vez).
 
@@ -568,8 +637,11 @@ tema está en el encabezado de `lib/herdr_hub.py`.
 con la salida en `~/.cache/bk/hub/do/<fecha>-<pid>.log`, y vuelve en el acto con `{"ok": true, "log": …}`. Al
 terminar deja un aviso de Herdr con la última línea de la salida: `success` si salió con 0, `error` si no (si esa
 línea es un JSON, como el de `bk _hub session-go`, el aviso lo dice en palabras). Con `--dry-run` dice qué
-correría y no deja log ni aviso. Los avisos de bk (`hd_notice`) van a una cola, un archivo por aviso en
-`~/.cache/bk/herdr-avisos/`, para que dos casi juntos no se pisen; `~/.cache/bk/herdr-aviso.json` sigue quedando
-con el último. El mod `bk-aviso` muestra la cola en orden, cada aviso con su nivel (uno de error queda 15 s a la
+correría y no deja log ni aviso. Lo que es de una persona (`say`, `approve`, `supervisor approve|cancel`, también
+dentro de otro `_do`, `_hub _do` o `_do_run`) se chequea antes de soltarlo, con el proceso que pidió `bk _do`: desde
+un agente se niega; desde Herdr (el botón de aprobar del hub) se lanza. Los avisos de bk (`hd_notice`) van a una
+cola, un archivo por aviso en `~/.cache/bk/herdr-avisos/`, para que dos casi juntos no se pisen;
+`~/.cache/bk/herdr-aviso.json` sigue quedando con el último.
+El mod `bk-aviso` muestra la cola en orden, cada aviso con su nivel (uno de error queda 15 s a la
 vista, el resto 5 s; el que abre un mod con el clic, diez minutos), y la vacía; uno de hace más de diez minutos
 se borra sin mostrarse. Tests: `tests/test_hub.sh` y `tests/test_herdr_mods.sh`.

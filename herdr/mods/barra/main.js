@@ -45,7 +45,7 @@ export default class Barra extends View {
     this.cwd = null;
     this.at = 0;
     this.busy = false;
-    this.tried = new Set();
+    this.adoptAttempts = new Map();
     this.adopting = false;
     const load = async (cx) => {
       const dir = focused()?.cwd || home();
@@ -54,7 +54,7 @@ export default class Barra extends View {
       this.busy = true;
       try {
         // La cuenta es la de la terminal que mirás si es un chat o agente de bk; si no, la del chat del proyecto
-        const mine = term && terminals().find((x) => x.address === term)?.labels?.["bk.kind"] ? ["--terminal", term] : [];
+        const mine = term ? ["--terminal", term] : [];
         const r = await exec(bin(), ["_hub", "status", dir, ...mine], { cwd: home(), timeout: 8000 });
         this.data = r.code === 0 ? JSON.parse(r.stdout) : null;
       } catch (_e) {
@@ -110,16 +110,25 @@ export default class Barra extends View {
   async adopt() {
     if (this.adopting) return;
     const all = terminals();
-    const need = agents().map((a) => a.address).filter((addr) => {
-      if (this.tried.has(addr)) return false;   // las de otra máquina (omarchy/t28) también: hd_adopt sabe con ellas
+    const candidates = new Set(agents().map((a) => a.address));
+    for (const t of all) {
+      if (t.state === "live" && (t.agent === "cursor-agent" || t.status?.app === "cursor-agent" || /^Cursor Agent\b/.test(t.title ?? ""))) {
+        candidates.add(t.address);
+      }
+    }
+    const need = [...candidates].filter((addr) => {
+      if ((this.adoptAttempts.get(addr) ?? 0) >= 40) return false; // deja tiempo a que Herdr detecte el proceso
       const t = all.find((x) => x.address === addr);
       return t && t.state === "live" && !t.labels?.["bk.id"];
     });
     if (!need.length) return;
     this.adopting = true;
     for (const addr of need) {
-      this.tried.add(addr);
-      try { await exec(bin(), ["_adopt", addr], { cwd: home(), timeout: 15000 }); } catch (_e) { /* la próxima terminal */ }
+      this.adoptAttempts.set(addr, (this.adoptAttempts.get(addr) ?? 0) + 1);
+      try {
+        const r = await exec(bin(), ["_adopt", addr], { cwd: home(), timeout: 15000 });
+        if (r.code === 0 && String(r.stdout ?? "").trim()) this.adoptAttempts.set(addr, 40);
+      } catch (_e) { /* se reintenta mientras la terminal siga viva */ }
     }
     this.adopting = false;
   }
@@ -157,8 +166,7 @@ export default class Barra extends View {
         .when(Boolean(d?.dirty), (x) => x.child(div().text_color(t.blocked).child("±" + d.dirty)))))
       .when(Boolean(d?.account || d?.email), (el) => el.child(seg("b-account", "bk-cuentas", `Cuenta de Claude de esta terminal${d?.account ? ` (bk account ${d.account})` : ""} · cambiarla`)
         .child(svg("mods/bk-barra/cuenta.svg").size(12).flex_none().text_color(d?.account ? t.working : t.dim))
-        .when(Boolean(d?.account), (x) => x.child(div().font_medium().text_color(t.working).child(d.account)))
-        .when(Boolean(d?.email), (x) => x.child(div().max_w(240).truncate().text_color(t.dim).child(d.email)))))
+        .child(div().max_w(240).truncate().text_color(d?.account ? t.working : t.dim).child(d?.email || d?.account))))
       .child(div().flex_1())
       .when(esperan > 0, (el) => el.child(seg("b-wait", "bk-tasks", "Lo que espera por vos").bg(al(t.blocked, "1f")).child(mark(t, "blocked"))
         .child(div().font_medium().text_color(t.blocked).child(esperan + (esperan === 1 ? " te espera" : " te esperan")))))
@@ -168,9 +176,9 @@ export default class Barra extends View {
       .when(d?.cost_today != null, (el) => el.child(seg("b-cost", "bk-stats", "Uso de hoy").child(div().text_color(t.dim).child("hoy")).child(human(d?.tokens_today ?? 0) + " · $" + (d?.cost_today ?? 0).toFixed(2))))
       .children(U.rows(U.targets(machines()), this.uso, Date.now()).map((u) => seg("b-uso-" + u.key, null, `${u.name}: CPU ${u.cpu}% · memoria ${u.mem}%`)
         .child(div().text_color(t.dim).child(U.short(u.name)))
-        .child(div().text_color(u.cpu >= U.HIGH ? t.blocked : t.muted).child(u.cpu + "%"))
-        .child(div().text_color(t.dim).child("·"))
-        .child(div().text_color(u.mem >= U.HIGH ? t.blocked : t.muted).child(u.mem + "%"))))
+        // Con nombre: «MacBook 3% · 56%» no decía qué era cada número (el tooltip solo se ve al pasar el mouse)
+        .child(h_flex().gap(3).child(div().text_color(t.dim).child("cpu")).child(div().text_color(u.cpu >= U.HIGH ? t.blocked : t.muted).child(u.cpu + "%")))
+        .child(h_flex().gap(3).child(div().text_color(t.dim).child("mem")).child(div().text_color(u.mem >= U.HIGH ? t.blocked : t.muted).child(u.mem + "%")))))
       .when(Boolean(d?.song?.playing), (el) => el.child(seg("b-song", "bk-song", "Radio").child(div().text_color(t.accent).child("♪")).child(div().max_w(180).truncate().child(d?.song?.title || d?.song?.station || "radio"))))
       .child(div().w(4))
       .child(hint("mod.open:bk-palette", "comandos"))
