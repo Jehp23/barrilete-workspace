@@ -429,13 +429,30 @@ las mismas (`/resume` y `alt+s` ven todas).
   viejo. En `alt+k` cada cuenta tiene su fila («Usar la cuenta de Claude trabajo en abra»; la que usa, marcada); los
   temas y las fuentes de Ghostty no aparecen (los de Herdr están en «Aspecto»).
 - **Panel Cuentas** (clic en la cuenta de la barra de abajo, o «Cuentas: cambiar de cuenta con un clic…» en `alt+k`): las
-  cuentas de Claude y de Codex por su mail (el de Codex sale del `auth.json` de la cuenta), con la que usa el espacio
-  marcada «en uso» y las que no tienen sesión, «sin sesión». Un clic (o enter) en una es `bk account use` para el espacio
-  de la terminal que mirás y, si esa terminal es un chat de Claude, lo relanza ahí mismo con la cuenta nueva
-  retomando su conversación (`bk account use <cuenta> --relaunch --terminal tX`: sale con `/exit` y vuelve a abrir
-  `claude --resume`; no toca un chat que trabaja o te espera, ni uno del que no sabe qué conversación retomar).
-  Una sin sesión abre su login; `ctrl+l` rehace el de la elegida. «Agregar una cuenta…» abre el login directo, sin pedir
-  nombre (`bk account new claude`), en una terminal sobre la ventana.
+  cuentas de Claude y de Codex por su mail (el de Codex sale del `auth.json` de la cuenta), con la que está en uso
+  marcada «en uso» y las que no tienen sesión, «sin sesión». Un clic (o enter) en una la usa **en toda la máquina**, como
+  en Orca (`bk account use <cuenta> --global`): lo que lances en cualquier espacio corre con ella, y el espacio que
+  había elegido otra cuenta de esa IA con `bk account use` la pierde. Si la terminal que mirás es un chat de esa IA, lo
+  relanza ahí mismo con la cuenta nueva retomando su conversación (`--relaunch --terminal tX`: sale con `/exit` y vuelve
+  a abrir `claude --resume <id>` o `codex resume <id>`, el id de la sesión que el Codex tiene abierta; no toca un chat que
+  trabaja o te espera, ni uno del que no sabe qué conversación retomar). Los otros chats abiertos siguen con la anterior
+  hasta que los relances. Una sin sesión abre su login; `ctrl+l` rehace el de la elegida. «Agregar una cuenta…» abre el
+  login directo, sin pedir nombre (`bk account new claude`), en una terminal sobre la ventana.
+- **La de toda la máquina** queda en `~/.local/state/bk/accounts/.global.json`, por IA. Gana la más específica:
+  `--account X` > la del pane > la de la sesión de tmux o del espacio (`bk account use` sin `--global`) > la global > la
+  de siempre. Con tmux, `--global` también borra la de cada sesión.
+- **Claude cambia al instante** (macOS, con el llavero): Claude Code lee sus credenciales del llavero cada vez que las
+  necesita, así que `--global` no le da a Claude una carpeta aparte: pone el token de la cuenta elegida en la entrada de
+  `~/.claude` («Claude Code-credentials») y su `oauthAccount` en `~/.claude.json` (el resto de ese archivo no se toca).
+  Los Claude abiertos con `~/.claude` siguen con la cuenta nueva sin relanzarse, en la misma conversación; los chats
+  nuevos salen con `~/.claude`, y `--account` con la cuenta que está ahí también. Antes de sacar la que estaba, guarda
+  de vuelta su token (Claude lo renueva mientras corre) en su entrada del llavero; la de siempre, en
+  `bk-cuenta-default-claude` y `~/.local/state/bk/accounts/.default-claude.json`. Cuál está en `~/.claude` queda en
+  `.live.json` (`bk account`/`accounts.py live claude`). Una cuenta sin sesión no se pone (falla sin tocar nada); si en
+  `~/.claude` hay otra cuenta que la anotada (un `/login` a mano), no la guarda encima y avisa. Desde el panel, un chat
+  que se lanzó antes con carpeta propia se relanza una vez hacia `~/.claude`; desde ahí cambia solo. `bk account login
+  default` vuelve antes a la de siempre; el login de la que está en `~/.claude` la recarga ahí. Codex sigue relanzando,
+  y sin llavero (`security` no anda) todo queda como antes, una carpeta por cuenta.
 
 ## La misma versión en cada máquina (`bk machines sync`)
 Con Herdr y más de una máquina (`hc machine ls`), `bk machines sync` deja en cada máquina conectada el mismo commit

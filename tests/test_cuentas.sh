@@ -17,7 +17,7 @@ for b in app hc; do
   n=$([ $b = app ] && echo herdr-app || echo hc)
   printf '#!/bin/sh\nexec python3 "%s/herdr_fake.py" %s "$@"\n' "$HERE" "$b" >"$TMP/fake/$n"
 done
-for b in tmux gh open; do printf '#!/bin/sh\nexit 1\n' >"$TMP/fake/$b"; done
+for b in tmux gh open security; do printf '#!/bin/sh\nexit 1\n' >"$TMP/fake/$b"; done
 # claude y codex falsos: auth status dice el mail según la carpeta de la cuenta
 printf '#!/bin/sh\n[ "$1 $2" = "auth status" ] || exit 0\nd=${CLAUDE_CONFIG_DIR:-$HOME/.claude}\n[ -f "$d/logged" ] && echo "{\\"loggedIn\\": true, \\"email\\": \\"$(cat "$d/logged")\\"}" || echo "{\\"loggedIn\\": false}"\n' >"$TMP/fake/claude"
 printf '#!/bin/sh\n[ "$1 $2" = "login status" ] && { echo "Not logged in"; exit 1; }\nexit 0\n' >"$TMP/fake/codex"
@@ -46,7 +46,8 @@ check_eq "$(acc list --json --space proj | jq -c 'map([.name, .provider, .logged
   "list --json --space: marca la que usa ese espacio, por IA"
 check_eq "$(acc list --json --space otro | jq -c '[.[] | select(.active) | .name + ":" + .provider]')" '["default:claude","default:codex"]' \
   "list --json --space de otro espacio: la de siempre"
-check_eq "$(acc list --json | jq -c '[.[] | select(.active)] | length')" "0" "list --json sin espacio: ninguna marcada"
+check_eq "$(acc list --json | jq -c '[.[] | select(.active) | .name + ":" + .provider]')" '["default:claude","default:codex"]' \
+  "list --json sin espacio: la de toda la máquina (sin elegir, la de siempre)"
 check_eq "$(cd "$REPO" && bk account --json | jq -r '.[] | select(.active and .provider == "claude") | .name')" "trabajo" \
   "bk account --json en Herdr: con el espacio del proyecto de acá"
 acc space-use proj default
